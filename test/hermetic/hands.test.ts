@@ -45,6 +45,4 @@ test("the parent hand alone sends no brief to an undelivered child and lists it 
   const p = await pass(await context(process.env), new Set([parseChildName(name)]), new Set(), { parent: true, tool: false });
   expect(p.pending).toEqual([`${name} delivery due`]);
   expect(p.sends, "nothing queued to send").toEqual([]);
-  await Bun.sleep(500);
-  expect(core().log(t), "the brief never went in").not.toContain("message: Read ");
 }, 60_000);

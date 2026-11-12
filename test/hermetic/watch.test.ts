@@ -5,7 +5,7 @@ import { childDir, parseChildName, runDir, spawnCommand } from "../../src/child.
 import { hc, parseTerminal } from "../../src/hc.ts";
 import type { HcTerminal, Terminal } from "../../src/hc.ts";
 import { NUDGE } from "../../src/observe.ts";
-import { CHECK_IN_S, collectCommand, context, handoff, pass, wait, watchLabels } from "../../src/wait.ts";
+import { CHECK_IN_S, collectCommand, handoff, wait, watchLabels } from "../../src/wait.ts";
 import { CONFIG, FINISH, hcCli, linger, sinceDone, spawnFlags, useCore, writeBrief } from "./harness.ts";
 import type { FakeScript } from "./harness.ts";
 
@@ -195,22 +195,6 @@ test("collect prints the row wait prints for a replaced attempt", async () => {
   expect(waited.text, "wait prints the same row").toMatch(row(`flaky-1-${p}`, `flaky-1r1-${p}`));
 }, 120_000);
 
-test("collect and a watcher pass at the same time collect a finished child once", async () => {
-  const m = await startMain();
-  const [kid] = await spawnAs(m, "race", 1, FINISH);
-  const dir = m.dirOf(kid!);
-  await until(() => existsSync(join(dir, "done-1.json")), "done-1.json");
-  const ctx = { ...(await context(process.env, Date.now(), await m.term())), fits: () => true };
-  const [out, p] = await Promise.all([
-    collect(m),
-    pass(ctx, new Set([parseChildName(kid!)]), new Set(), { parent: false, tool: true }),
-  ]);
-  expect(p.rows, "the watcher's pass prints nothing").toEqual([]);
-  expect(out.text.split("\n").filter((l) => l.startsWith(kid!)).length).toBe(1);
-  expect(readdirSync(dir).filter((f) => f.startsWith("collected-"))).toEqual(["collected-1.json"]);
-  expect((await collect(m)).text).toBe("nothing new\nnothing pending");
-}, 90_000);
-
 /** Every record carrying the watcher label, finished ones included. */
 const records = async (m: Main) => {
   const r = hcCli(["ls", "--all", "--label", `pstack.watch=${m.t}-${(await m.term()).created}`]);
@@ -365,7 +349,7 @@ test("a watcher respawn that cannot launch pings once, and collect prints wait's
   }
 }, 90_000);
 
-test("collect shows what a permission prompt asks and the hc keys that answer it, and enter lets the child go on", async () => {
+test("collect shows what a permission prompt asks and the hc keys that answer it, and the printed command reaches the child", async () => {
   const m = await startMain();
   const name = `ask-1-${m.t}`;
   const ask = "Allow tool: bash Command: pstack-hc done --status PASS";

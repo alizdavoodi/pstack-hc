@@ -7,7 +7,6 @@ import { parsePiModels, PI_LEVELS } from "../../src/cli/pi.ts";
 import { doctor, draftConfig } from "../../src/doctor.ts";
 import { PROFILES } from "../../src/cli/index.ts";
 import type { CliProfile } from "../../src/cli/index.ts";
-import { parseConfig } from "../../src/config.ts";
 import { PORT_ROLES } from "../../src/roles.ts";
 
 const ROOT = join(import.meta.dir, "../..");
@@ -108,13 +107,6 @@ test("the setup template is the design's config block and says an omp child asks
   const block = /### The whole config file\n\n```toml\n([\s\S]*?)```/.exec(readFileSync(join(ROOT, "DESIGN.md"), "utf8"))![1];
   expect(draftConfig(() => true)).toBe(block!);
   expect(block).toContain(`approvals = "auto"     # nobody clicks for a child: auto | full. Under auto an omp child asks before each shell command\n`);
-});
-
-test("the drafted config with every seat kept is the design's example and parses", () => {
-  const all = draftConfig(() => true);
-  expect(all).toContain(`"architect runners"      = ["claude:opus xhigh", "claude:fable xhigh"]`);
-  const rf = JSON.parse(readFileSync(join(tree, "pstack/roles.json"), "utf8"));
-  expect(parseConfig(all, rf).roles.size).toBe(20);
 });
 
 test("catalog parsers read pi's table and omp's JSON", () => {

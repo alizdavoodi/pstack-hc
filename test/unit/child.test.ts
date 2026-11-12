@@ -2,8 +2,9 @@ import { expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Refused, blockedRows, childName, composeBrief, done, launchEnv, nextBlocked, plan, readChildFiles, respawnLaunch, writeMarker } from "../../src/child.ts";
+import { Refused, blockedRows, childName, composeBrief, done, launchEnv, plan, readChildFiles, respawnLaunch, writeMarker } from "../../src/child.ts";
 import type { Launch, PlanInput, SpawnFlags } from "../../src/child.ts";
+import { PROFILES, type CliProfile } from "../../src/cli/index.ts";
 import type { AbsPath, Config } from "../../src/config.ts";
 import type { HcTerminal, Terminal } from "../../src/hc.ts";
 import type { ResolvedSeat, RoleName } from "../../src/roles.ts";
@@ -52,7 +53,17 @@ test("plan refuses before any side effect", () => {
   expect(refusal({ flags: flags({ name: "-x" }) })).toBe(`--name -x: a value cannot start with "-"`);
   expect(refusal({ flags: flags({ environment: "cloud" }), gitReadonly: true })).toContain("which your sandbox keeps read-only");
   const signed = { repo: "/repo" as AbsPath, common: "/repo/.git" as AbsPath, signs: true };
-  expect(refusal({ seats: [codex], flags: flags({ environment: "cloud" }), repo: signed }), "codex reaches the signing agent with network access on").toBeNull();
+  expect(one({ seats: [codex], flags: flags({ environment: "cloud" }), repo: signed }).argv, "codex reaches the signing agent with network access on")
+    .toContain("sandbox_workspace_write.network_access=true");
+  // No profile refuses today, so the refusal plan prints is proven with a stub.
+  const refuse = PROFILES.codex.refuse;
+  (PROFILES.codex as { refuse: CliProfile["refuse"] }).refuse = () => "stub refusal";
+  try {
+    expect(refusal({ seats: [codex], flags: flags({ environment: "cloud" }) })).toBe("codex:gpt-6.1-sol high: stub refusal. Name another --seat or leave out --environment cloud");
+    expect(refusal({ seats: [codex] })).toBe("codex:gpt-6.1-sol high: stub refusal. Name another --seat");
+  } finally {
+    (PROFILES.codex as { refuse: CliProfile["refuse"] }).refuse = refuse;
+  }
   expect(refusal({ seats: [{ ...claude, cli: "omp", model: "a/m", effort: "low" }] }), "an omp child asks before shell commands instead").toBeNull();
 });
 
@@ -166,11 +177,11 @@ test("a reader sees each marker absent or whole, never half-written, while done 
 });
 
 test("a blocked row names `wait` only when nothing else delivers the brief or pings again", () => {
-  const t = "t4" as Terminal;
-  expect(nextBlocked(t, "start"), "polled start").toEndWith("Then `pstack-hc wait` delivers the brief.");
-  expect(nextBlocked(t, "run"), "polled run").toEndWith("Then `pstack-hc wait` picks it up again.");
-  expect(nextBlocked(t, "start", true), "watched start").toEndWith("The brief is delivered once it is answered.");
-  expect(nextBlocked(t, "run", true), "watched run").toEndWith("The next message comes when it has news.");
+  const next = (at: "start" | "run", watched: boolean) => blockedRows(["c"], "t4" as Terminal, at, watched, "omp", null)[1];
+  expect(next("start", false), "polled start").toEndWith("Then `pstack-hc wait` delivers the brief.");
+  expect(next("run", false), "polled run").toEndWith("Then `pstack-hc wait` picks it up again.");
+  expect(next("start", true), "watched start").toEndWith("The brief is delivered once it is answered.");
+  expect(next("run", true), "watched run").toEndWith("The next message comes when it has news.");
 });
 
 test("a permission block names what it asks, and how to answer it only when the CLI's keys are known", () => {
@@ -179,7 +190,23 @@ test("a permission block names what it asks, and how to answer it only when the 
   const [row, next] = blockedRows(["c-1-t1"], t, "run", false, "omp", ask);
   expect(row).toEqual(["c-1-t1", "blocked at run", `asks ${JSON.stringify(ask)}`]);
   expect(next).toBe("  next: approve it with `hc keys t4 enter` if the child's task calls for that command, or `hc keys t4 down enter` to allow its shell for the rest of its session. Tell the user instead if it does not. Then `pstack-hc wait` picks it up again.");
-  expect(blockedRows(["c-1-t1"], t, "run", false, "claude", ask)[1], "a CLI without keys").toBe(nextBlocked(t, "run"));
-  expect(blockedRows(["c-1-t1"], t, "run", true, "omp", null), "not a permission prompt").toEqual([["c-1-t1", "blocked at run"], nextBlocked(t, "run", true)]);
+  const dialog = "  next: a person must answer its dialog. Tell the user, or run `herdr-app do agent.focus --terminal t4`.";
+  expect(blockedRows(["c-1-t1"], t, "run", false, "claude", ask)[1], "a CLI without keys").toBe(`${dialog} Then \`pstack-hc wait\` picks it up again.`);
+  expect(blockedRows(["c-1-t1"], t, "run", true, "omp", null), "not a permission prompt").toEqual([["c-1-t1", "blocked at run"], `${dialog} The next message comes when it has news.`]);
   expect(blockedRows(["c"], t, "run", false, "omp", "x\n".repeat(200))[0][2], "one line, cut").toMatch(/^asks "(x\\n)+x\.\.\."$/);
+});
+
+test("done refuses the last round's report until this round's answer is written", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "pstack-hc-stale-"));
+  const report = join(dir, "report.md");
+  writeFileSync(report, "round 1 answer\n");
+  for (const f of ["done-1.json", "collected-1.json"]) writeFileSync(join(dir, f), "{}\n");
+  const old = Date.now() / 1000 - 60;
+  utimesSync(report, old, old);
+  const env = { PSTACK_HC_DIR: dir };
+  const stale = await done({ status: "PASS" }, env);
+  expect(stale).toEqual({ code: 1, text: `pstack-hc done: refused: ${report} still holds the last round's answer. Write this round's full answer to it, then run pstack-hc done again` });
+  writeFileSync(report, "round 2 answer\n");
+  expect(await done({ status: "PASS" }, env)).toEqual({ code: 0, text: "done: round 2, PASS. End your turn now." });
+  rmSync(dir, { recursive: true, force: true });
 });

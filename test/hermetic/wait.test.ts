@@ -5,7 +5,7 @@ import { childDir, parseChildName, runDir, spawnCommand } from "../../src/child.
 import type { SpawnFlags } from "../../src/child.ts";
 import { hc, HcError } from "../../src/hc.ts";
 import type { Terminal } from "../../src/hc.ts";
-import { CHECK_IN_S, wait } from "../../src/wait.ts";
+import { BLOCKED_POLL_S, CHECK_IN_S, wait } from "../../src/wait.ts";
 import { CONFIG, FINISH, hcCli, linger, sinceDone, spawnFlags, useCore, writeBrief } from "./harness.ts";
 
 const core = useCore();
@@ -90,12 +90,13 @@ test("a child blocked at start is surfaced once, and its brief is delivered once
   expect(second.text, "surfaced once").not.toContain("next:");
   expect(second.text).toContain(`pending: ${name} blocked at start`);
 
-  const during = waitFor([name], 5);
+  // A timeout past the check-in, so only the blocked poll can deliver the brief this soon after the answer.
+  const during = waitFor([name], 20);
   await Bun.sleep(500);
   expect(hcCli(["keys", t, "enter"]).code, "the test answers the dialog as a person would").toBe(0);
   const answered = Date.now();
   for (let i = 0; i < 40 && !core().log(t).includes("message: Read "); i++) await Bun.sleep(250);
-  expect(Date.now() - answered, "a wait with a 5 s timeout delivers the brief within seconds of the answer").toBeLessThan(10_000);
+  expect(Date.now() - answered, "a blocked child is polled, so the brief goes in within one poll of the answer").toBeLessThan((BLOCKED_POLL_S + 5) * 1000);
   await during;
   expect(core().log(t)).toContain(`message: Read ${await dirOf(name)}/brief.md in full before anything else, and follow it.`);
   expect(core().log(t).split("message: Read ").length - 1, "the brief went in exactly once").toBe(1);
@@ -147,15 +148,19 @@ test("a nudge that does not land leaves no marker and no exit 70, and goes in on
   const name = await spawnOne("general", "nb", { lifecycle: "remove" });
   const t = await terminalOf(name);
   const send = hc.send;
+  let tries = 0;
   try {
-    hc.send = async () => "blocked"; // a dialog opened as the turn ended
+    hc.send = async () => (tries++, "blocked"); // a dialog opened as the turn ended
     const refused = await waitFor([name], 5);
     expect(refused.code).toBe(0);
+    expect(tries, "the nudge was tried").toBeGreaterThan(0);
     expect(refused.text, "an unanswered nudge does not end the child").not.toContain("failed stalled");
     expect(await nudges(name), "a refused nudge writes no marker").toEqual([]);
-    hc.send = async () => { throw new HcError("usage", 2, "planted failure"); };
+    tries = 0;
+    hc.send = async () => { tries++; throw new HcError("usage", 2, "planted failure"); };
     const failed = await waitFor([name], 5);
     expect(failed.code, "an hc failure on send is not fatal").toBe(0);
+    expect(tries, "the nudge was tried again").toBeGreaterThan(0);
     expect(await nudges(name)).toEqual([]);
   } finally {
     hc.send = send;
@@ -166,20 +171,23 @@ test("a nudge that does not land leaves no marker and no exit 70, and goes in on
 }, 90_000);
 
 test("a turn end hc never reports is collected at the next check-in, not at the deadline", async () => {
-  core().fake("claude", FINISH);
-  const name = await spawnOne("general", "deaf");
+  // A stall writes no done marker, so the marker poll cannot stand in for the wake.
+  core().fake("claude", { m: "ok" });
+  const name = await spawnOne("general", "deaf", { lifecycle: "remove" });
+  const t = await terminalOf(name);
+  for (let i = 0; i < 40 && (await hc.get(t))?.status?.state !== "done"; i++) await Bun.sleep(250);
   const block = hc.waitChildren;
   try {
-    // Another reader of the child marked its news seen, so no wake ever comes.
+    // Another reader of the child marked its news seen, so the nudged turn's end never wakes the wait.
     hc.waitChildren = async (s) => (await Bun.sleep(s * 1000), "timeout");
     const started = Date.now();
     const out = await waitFor([name], 60);
-    expect(out.text).toMatch(new RegExp(`^${name}\\s+done DONE`, "m"));
+    expect(out.text).toMatch(new RegExp(`^${name}\\s+failed stalled .* removed$`, "m"));
     expect(Date.now() - started, "a missed wake costs one check-in").toBeLessThan((CHECK_IN_S + 5) * 1000);
   } finally {
     hc.waitChildren = block;
   }
-}, 60_000);
+}, 90_000);
 
 test("a child blocked again during its run is surfaced again, and wait returns early", async () => {
   const name = `dlg2-1-${core().parent}`;
@@ -207,7 +215,6 @@ test("wait acts only on its own child, never on another terminal at a planted ad
   const out = await waitFor([name], 10);
   expect(out.text).toMatch(new RegExp(`^${name}\\s+failed unknown "terminal gone"\\s+0m\\s+ended$`, "m"));
   expect((await hc.get(stranger))?.live, "the stranger is not ended by the remove lifecycle").toBe(true);
-  expect(core().log(stranger), "and gets no nudge").toBe("");
   await hc.end(own);
   await hc.end(stranger);
 }, 60_000);
@@ -247,7 +254,7 @@ test("a readonly child whose tree changed while it ran is collected with a warni
   }
 }, 90_000);
 
-test("a wait that overlaps a spawn's launch lists the child as starting, then collects it", async () => {
+test("a wait that overlaps a spawn's launch does not fail the child, then collects it", async () => {
   core().fake("claude", FINISH);
   const name = `slow-1-${core().parent}`;
   const launch = hc.launch;

@@ -157,10 +157,10 @@ export const hc = {
   },
 
   /** `parent` is the Launch's recorded parent, so a respawn started from the watcher's terminal is still the main agent's
-   *  child and ends with it. Without it hc uses the caller. --no-notify: the watcher is the one voice about children.
+   *  child and ends with it. --no-notify: the watcher is the one voice about children.
    *  `sent` is null when `hc run` was still waiting for readiness after LAUNCH_WAIT_S: its client is dropped, and the core goes on
    *  to send the first message or record why not on the terminal (measured), which observe() reads from `hc get`. */
-  async launch(o: { name: ChildName; parent?: Terminal; env: Readonly<Record<string, string>>; cwd: AbsPath; labels: Record<string, string>; command: readonly string[]; body: string; task: string }):
+  async launch(o: { name: ChildName; parent: Terminal; env: Readonly<Record<string, string>>; cwd: AbsPath; labels: Record<string, string>; command: readonly string[]; body: string; task: string }):
     Promise<{ terminal: Terminal; sent: boolean | null; turn: number; reason: string | null }> {
     // hc takes the rest of the `command:` line verbatim, so the whole launch must stay on one line.
     envWords(o.env);
@@ -172,7 +172,7 @@ export const hc = {
     mkdirSync(dir, { recursive: true });
     writeFileSync(file, `---\nname: ${tpl}\ndescription: pstack-hc single-use launch\ncommand: ${line}\n---\n${o.body}\n`);
     try {
-      const args = ["run", "--bg", "--no-notify", "--name", o.name, "--cwd", o.cwd, ...(o.parent ? ["--parent", o.parent] : []), ...labelArgs(o.labels)];
+      const args = ["run", "--bg", "--no-notify", "--name", o.name, "--cwd", o.cwd, "--parent", o.parent, ...labelArgs(o.labels)];
       const stop = AbortSignal.timeout(LAUNCH_WAIT_S * 1000);
       let r: unknown;
       try {

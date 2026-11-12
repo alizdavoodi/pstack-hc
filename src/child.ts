@@ -535,7 +535,7 @@ export const quote = (s: string) => JSON.stringify(s.length > 160 ? s.slice(0, 1
 
 /** `watched`: a watcher delivers the brief and pings again, so the caller has nothing to run once the dialog is answered.
  *  `approve`: the child's CLI keys, given only for a permission prompt. */
-export const nextBlocked = (t: Terminal, at: "start" | "run", watched = false, approve: CliProfile["approve"] = undefined) => {
+const nextBlocked = (t: Terminal, at: "start" | "run", watched = false, approve: CliProfile["approve"] = undefined) => {
   const then = watched ? (at === "start" ? "The brief is delivered once it is answered" : "The next message comes when it has news")
     : `Then \`pstack-hc wait\` ${at === "start" ? "delivers the brief" : "picks it up again"}`;
   return approve

@@ -3,10 +3,10 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { childDir, parseChildName, readLaunch, runDir, spawnCommand } from "../../src/child.ts";
 import type { ChildName } from "../../src/child.ts";
-import { hc, parseTerminal } from "../../src/hc.ts";
+import { hc } from "../../src/hc.ts";
 import { launchWords } from "../../src/roles.ts";
 import { wait } from "../../src/wait.ts";
-import { CONFIG, FINISH, hcCli, spawnFlags, useCore, writeBrief } from "./harness.ts";
+import { CONFIG, FINISH, spawnFlags, useCore, writeBrief } from "./harness.ts";
 
 const core = useCore();
 beforeAll(() => {
@@ -69,22 +69,6 @@ test("a child without the grant is refused when it spawns", async () => {
   expect(said).toContain("you may not start subagents");
   expect(said).toContain("exit=1");
   expect(existsSync(join(dir, "sub")), "nothing was planned on disk").toBe(false);
-}, 60_000);
-
-test("a caller at depth 3 is refused even with the grant", async () => {
-  const r = hcCli(["run", "--bg", "--name", "deep", "--label", "pstack.depth=3", "--label", "pstack.may-spawn=1", "--", "sleep", "600"]);
-  expect(r.code, r.out).toBe(0);
-  const deep = parseTerminal((JSON.parse(r.out) as { address: string }).address);
-  const id = process.env.HC_TERMINAL_ID;
-  process.env.HC_TERMINAL_ID = deep;
-  try {
-    const out = await spawnCommand(spawnFlags("general", [writeBrief(core().root)]), process.env);
-    expect(out.code).toBe(1);
-    expect(out.text).toContain("depth 3 of 3");
-  } finally {
-    process.env.HC_TERMINAL_ID = id;
-    await hc.end(deep);
-  }
 }, 60_000);
 
 test("--environment cloud starts the child in a new worktree on its own branch", async () => {

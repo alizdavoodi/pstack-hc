@@ -1,5 +1,6 @@
 import { beforeAll, expect, test } from "bun:test";
-import { readdirSync } from "node:fs";
+import { existsSync, readdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { childDir, parseChildName, runDir, spawnCommand } from "../../src/child.ts";
 import { hc } from "../../src/hc.ts";
 import { wait } from "../../src/wait.ts";
@@ -11,21 +12,32 @@ beforeAll(() => {
   process.chdir(core().root);
 });
 
-// The window is one `hc get` wide inside a pass, so no test can force it. Many turn ends while passes run make it likely:
-// on the code that read the child's files before its terminal, this failed in about half the runs.
+// The window is one `hc get` wide inside a pass: the child's turn ends after the pass first reads its files and before it gets
+// its terminal. The get is wrapped so the child finishes right then, which puts the turn end in the window on every run.
 test("a child whose turn ends while a pass looks at it is collected on round 1, never nudged", async () => {
-  // Turn ends spread over 2 s after spawn returns, so most land while the wait's passes run.
-  core().fake("pi", { m: "run", sh: `sleep $(awk "BEGIN{srand($$); print rand() * 2}") && ${FINISH.sh}` });
-  const run = runDir(process.env, await hc.self());
-  for (const name of ["racea", "raceb", "racec", "raced"]) {
-    const briefs = Array.from({ length: 16 }, () => writeBrief(core().root));
-    const spawned = await spawnCommand(spawnFlags("how explorer", briefs, { name }), process.env);
-    expect(spawned.code, spawned.text).toBe(0);
+  const go = join(core().root, "go");
+  core().fake("pi", { m: "run", sh: `while [ ! -e '${go}' ]; do sleep 0.05; done; ${FINISH.sh}` });
+  const spawned = await spawnCommand(spawnFlags("how explorer", [writeBrief(core().root)], { name: "race" }), process.env);
+  expect(spawned.code, spawned.text).toBe(0);
+  const name = parseChildName(`race-1-${core().parent}`);
+  const dir = childDir(runDir(process.env, await hc.self()), name);
+  const t = (await hc.get(name))!.address;
+  const get = hc.get;
+  hc.get = async (x) => {
+    if (x !== t || existsSync(go)) return get(x);
+    writeFileSync(go, "");
+    for (;;) {
+      const r = await get(x);
+      if (existsSync(join(dir, "done-1.json")) && r?.status?.state === "idle") return r;
+      await Bun.sleep(50);
+    }
+  };
+  try {
     const out = await wait({ children: [], any: false, timeoutS: 40 }, process.env);
-    expect(out.text, "every child is collected").not.toContain("pending:");
-    const kids = readdirSync(run).filter((d) => d.startsWith(`${name}-`));
-    expect(kids).toHaveLength(16);
-    const nudged = kids.filter((k) => readdirSync(childDir(run, parseChildName(k))).some((f) => f.startsWith("nudged-")));
-    expect(nudged, `a child that ran pstack-hc done is never nudged:\n${out.text}`).toEqual([]);
+    expect(existsSync(go), "the pass got the child's terminal").toBe(true);
+    expect(out.text).toMatch(new RegExp(`^${name}\\s+done DONE`, "m"));
+    expect(readdirSync(dir).filter((f) => f.startsWith("nudged-")), "a child that ran pstack-hc done is never nudged").toEqual([]);
+  } finally {
+    hc.get = get;
   }
-}, 180_000);
+}, 60_000);

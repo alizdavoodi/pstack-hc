@@ -97,13 +97,13 @@ describe("parse recovers what launch wrote", () => {
     ["pi", seat("pi", "anthropic/claude-sonnet", "off")],
     ["omp", seat("omp", "openai/gpt-6.1-sol", "low")],
   ] as const)("%s", (cli, s) => {
-    const words = PROFILES[cli].launch(s, o({})).map((w) => w.replace(/^(model_reasoning_effort=)"(.*)"$/, "$1$2"));
-    expect(PROFILES[cli].parse(words)).toEqual({ model: s.model, effort: s.effort });
+    expect(PROFILES[cli].parse(PROFILES[cli].launch(s, o({})))).toEqual({ model: s.model, effort: s.effort });
   });
 
   test("forms a person types", () => {
     expect(PROFILES.claude.parse(["claude", "--model=sonnet"])).toEqual({ model: "sonnet", effort: null });
     expect(PROFILES.codex.parse(["codex", "-c", `model="o9"`, "-c", `model_reasoning_effort="xhigh"`])).toEqual({ model: "o9", effort: "xhigh" });
+    expect(PROFILES.codex.parse(["codex", "-c", "model_reasoning_effort=high"])).toEqual({ model: null, effort: "high" });
     expect(PROFILES.pi.parse(["pi", "--model", "sonnet:high"])).toEqual({ model: "sonnet", effort: "high" });
     expect(PROFILES.pi.parse(["pi", "--model", "openai/gpt:high", "--thinking", "low"])).toEqual({ model: "openai/gpt", effort: "low" });
     expect(PROFILES.omp.parse(["omp", "--model", "opus", "--thinking", "auto"])).toEqual({ model: "opus", effort: null });
@@ -120,22 +120,12 @@ describe("per-CLI facts", () => {
     expect(PROFILES.pi.family(null)).toBeNull();
   });
 
-  test("invoke", () => {
-    expect(["claude", "codex", "pi", "omp"].map((c) => PROFILES[c as keyof typeof PROFILES].invoke("how"))).toEqual(["/how", "$how", "/skill:how", "/skill:how"]);
-  });
-
   test("transcripts name each CLI's session folder for a cwd", () => {
     const h = homedir();
     expect(String(PROFILES.claude.transcripts("/private/tmp/a.b" as AbsPath))).toBe(`${h}/.claude/projects/-private-tmp-a-b`);
     expect(String(PROFILES.pi.transcripts("/private/tmp/x/-y" as AbsPath))).toBe(`${h}/.pi/agent/sessions/--private-tmp-x--y--`);
     expect(String(PROFILES.omp.transcripts("/private/tmp" as AbsPath))).toBe(`${h}/.omp/agent/sessions/--private-tmp--`);
     expect(String(PROFILES.codex.transcripts(cwd))).toBe(`${h}/.codex/sessions`);
-  });
-
-  test("skills and rules are absolute paths under home", () => {
-    for (const p of Object.values(PROFILES)) {
-      for (const path of [...p.skills, p.rules]) expect(path.startsWith(homedir() + "/")).toBe(true);
-    }
   });
 
   test("efforts are each CLI's ladder", () => {

@@ -17,7 +17,7 @@ describe("parseConfig", () => {
     expect([c.budget, c.approvals, c.onDone, c.roles.size, c.onDoneByRole.size]).toEqual(["large", "auto", "retain", 0, 0]);
   });
 
-  test("the design's example parses", () => {
+  test("non-default values and seat lists parse", () => {
     const c = parseConfig(`
 budget = "medium"
 approvals = "full"

@@ -38,7 +38,7 @@ const UPSTREAM: Record<string, string> = {
     "---\nname: how\n---\n\n# How\n\nEvery spawn is a Task subagent with `readonly: true`. Explorers use the `how explorer` line. Prefer AskQuestion. See [arena](../arena/SKILL.md).\n",
   "pstack/skills/arena/SKILL.md":
     "---\nname: arena\n---\n\n# Arena\n\nUse the `arena runners` line.\n\nLast line.\n",
-  "pstack/skills/poteto-help/SKILL.md": `---\nname: poteto-help\n---\n\n# Help\n\nBefore.\n\n${POINTER}After.\n`,
+  "pstack/skills/poteto-help/SKILL.md": `---\nname: poteto-help\n---\n\n# Help\n\nBefore.\n\n${POINTER.trimEnd()}\n\nAfter.\n`,
 };
 
 type Plant = { file: string; edit: (s: string) => string } | { port: string; edit: (s: string) => string };
@@ -89,24 +89,25 @@ describe("generate.mjs", () => {
     ]);
   });
 
-  const cases: [string, Plant][] = [
+  // The third cell names the fault where one gate has several plants in one file, so each test has its own name.
+  const cases: [string, Plant, string?][] = [
     ["G2 terms", { file: "scripts/generate-pstack-harness-trees.mjs", edit: (s) => s.replace("re: /AskQuestion/", "re: new RegExp('x')") }],
     ["G3 acks", { file: "pstack/docs/harness/claude-code.md", edit: (s) => s + "| `resume` | z |\n" }],
     ["G4 coverage", { port: "terms.mjs", edit: (s) => s.replace(/^\s*"`AskQuestion`": .*$/m, "") }],
-    ["G5 spawn census", { file: "pstack/skills/how/SKILL.md", edit: (s) => s.replace("`how explorer` line", "`how wanderer` line") }],
-    ["G5 spawn census", { file: "pstack/skills/how/SKILL.md", edit: (s) => s + "\nGive each explorer its own worktree.\n" }],
+    ["G5 spawn census", { file: "pstack/skills/how/SKILL.md", edit: (s) => s.replace("`how explorer` line", "`how wanderer` line") }, "unknown role"],
+    ["G5 spawn census", { file: "pstack/skills/how/SKILL.md", edit: (s) => s + "\nGive each explorer its own worktree.\n" }, "worktree without the flag"],
     ["G6 roles", { file: "pstack/skills/setup-pstack/SKILL.md", edit: (s) => s.replace("how explorer:", "general:") }],
     ["G7 patches", { file: "pstack/skills/poteto-mode/scripts/worktree-audit.sh", edit: (s) => s.replace("$HOME/.cursor", "$HOME/.cursr") }],
     ["G8 structure", { file: "pstack/skills/arena/SKILL.md", edit: (s) => s.replace("name: arena", "name: arena2") }],
     ["G7 patches", { file: "pstack/skills/poteto-help/SKILL.md", edit: (s) => s.replace("is skipped with a one-line note", "is skipped") }],
     ["G10 adapter pointer", { file: "pstack/skills/arena/SKILL.md", edit: (s) => s + "\nSee the [adapter](../../docs/harness/claude-code.md).\n" }],
     ["G9 residue", { file: "pstack/skills/arena/SKILL.md", edit: (s) => s + "\nOpen it in Cursor.\n" }],
-    ["G8 structure", { port: "manual.md", edit: (s) => s.replace("`` {{ping}} ``", "the ping") }],
-    ["G8 structure", { port: "manual.md", edit: (s) => s.replace("Never sleep,", "Run `pstack-hc wait`. Never sleep,") }],
-    ["G8 structure", { port: "manual.md", edit: (s) => s.replace("Never sleep,", "Repeat until none are pending. Never sleep,") }],
+    ["G8 structure", { port: "manual.md", edit: (s) => s.replace("`` {{ping}} ``", "the ping") }, "no ping placeholder"],
+    ["G8 structure", { port: "manual.md", edit: (s) => s.replace("Never sleep,", "Run `pstack-hc wait`. Never sleep,") }, "names wait"],
+    ["G8 structure", { port: "manual.md", edit: (s) => s.replace("Never sleep,", "Repeat until none are pending. Never sleep,") }, "a polling loop"],
   ];
-  for (const [gate, plant] of cases) {
-    test(`${gate} fails the build on its planted fault: ${"file" in plant ? plant.file : plant.port}`, () => {
+  for (const [gate, plant, fault] of cases) {
+    test(`${gate} fails the build on its planted fault: ${"file" in plant ? plant.file : plant.port}${fault ? ` (${fault})` : ""}`, () => {
       const r = run(plant);
       expect(r.code, r.stdout).toBe(1);
       expect(r.stdout).toMatch(new RegExp(`^FAIL ${gate}: .* … `, "m"));

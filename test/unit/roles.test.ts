@@ -118,7 +118,9 @@ describe("resolve", () => {
   });
 
   test("pool: the first seat when every family matches the one to avoid", () => {
-    expect(resolve(role("arena cross-judge pool"), "pool", noFlags, c, claudeParent, "google")[0]!.cli).toBe("claude");
+    const same = cfg(`[roles]\n"arena cross-judge pool" = ["claude:opus xhigh", "claude:fable xhigh"]`);
+    expect(resolve(role("arena cross-judge pool"), "pool", noFlags, same, claudeParent, "anthropic"))
+      .toEqual([{ cli: "claude", model: "opus", effort: "xhigh", family: "anthropic", via: "pool-pick" }]);
   });
 
   test("--seat replaces the role's seats", () => {

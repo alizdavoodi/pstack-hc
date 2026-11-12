@@ -15,16 +15,17 @@ fallback = [${fallback}]
 const CODEX = `"codex:gpt-6.1-sol high"`;
 const REFUSED = "codex:gpt-6.1-sol high: stub refusal";
 
-// No CLI refuses an isolated child any more, so the skip path is proven with a stub refusal.
+// No CLI refuses an isolated child any more, so the skip path is proven with a stub refusal. It keys on `signs`, so the
+// fallback rows also prove spawn read commit.gpgsign from the repository.
 const saved = PROFILES.codex.refuse;
 afterAll(() => { (PROFILES.codex as { refuse: CliProfile["refuse"] }).refuse = saved; });
 
 let repo = "";
 beforeAll(() => {
-  (PROFILES.codex as { refuse: CliProfile["refuse"] }).refuse = (o) => (o.git ? "stub refusal" : null);
-  repo = join(core().root, "repo");
+  (PROFILES.codex as { refuse: CliProfile["refuse"] }).refuse = (o) => (o.git?.signs ? "stub refusal" : null);
+  repo = join(core().root, "signing-repo");
   mkdirSync(repo);
-  for (const a of [["init", "-q", "-b", "main"],
+  for (const a of [["init", "-q", "-b", "main"], ["config", "commit.gpgsign", "true"],
     ["-c", "user.email=t@t", "-c", "user.name=t", "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", "base"]])
     expect(Bun.spawnSync(["git", ...a], { cwd: repo }).exitCode).toBe(0);
   process.chdir(repo);

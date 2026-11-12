@@ -12,7 +12,7 @@ const report = "/s/c/report.md" as AbsPath;
 const codexSeat: ResolvedSeat = { cli: "codex", model: "gpt-6.1-sol", effort: "xhigh", family: "openai", via: "role" };
 const claudeSeat: ResolvedSeat = { cli: "claude", model: "opus", effort: "xhigh", family: "anthropic", via: "fallback" };
 const launch: Launch = {
-  name: "c-1-t1" as ChildName, role: "arena runners" as RoleName, seat: codexSeat, attempt: 0, replaces: null, argv: ["codex"],
+  name: "c-1-t1" as ChildName, role: "arena runners" as RoleName, seat: codexSeat, attempt: 1, replaces: null, argv: ["codex"],
   dir: "/s/c" as AbsPath, cwd: "/repo" as AbsPath, bin: "/b/pstack-hc" as AbsPath, readonly: false, isolate: null, persona: null,
   maySpawn: false, depth: 1, lifecycle: "retain", parent: "t1" as Terminal,
 };
@@ -110,7 +110,8 @@ describe("nextAction, one case per row", () => {
     ["done", { s: "done", verdict: "DONE", report }, files(), launch, [], false, { a: "collect" }],
     ["stalled, not nudged this round", { s: "stalled" }, files(), launch, [], false, { a: "nudge" }],
     ["stalled, nudged this round", { s: "stalled" }, files({ nudgedTurn: 2 }), launch, [], false, { a: "collect" }],
-    ["transient under the attempt cap", failed("transient"), files(), launch, [claudeSeat], false, { a: "respawn", seat: codexSeat, why: "retry 1 of 3: e" }],
+    ["transient on the first attempt", failed("transient"), files(), launch, [claudeSeat], false, { a: "respawn", seat: codexSeat, why: "retry 2 of 3: e" }],
+    ["transient one attempt under the cap", failed("transient"), files(), { ...launch, attempt: 2 }, [claudeSeat], false, { a: "respawn", seat: codexSeat, why: "retry 3 of 3: e" }],
     ["transient at the attempt cap", failed("transient"), files(), { ...launch, attempt: 3 }, [claudeSeat], false, { a: "collect" }],
     ["transient on a dirty tree", failed("transient"), files(), launch, [], true, { a: "collect" }],
     ["account, chain skips the failed provider", failed("account"), files(), launch, [{ ...codexSeat, via: "fallback" }, claudeSeat], false,

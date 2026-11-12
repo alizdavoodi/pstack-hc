@@ -1,16 +1,7 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import * as child from "../../src/child.ts";
-import * as cliIndex from "../../src/cli/index.ts";
-import * as config from "../../src/config.ts";
-import * as doctor from "../../src/doctor.ts";
-import * as hc from "../../src/hc.ts";
 import { COMMANDS } from "../../src/main.ts";
-import * as observe from "../../src/observe.ts";
-import * as roles from "../../src/roles.ts";
-import * as wait from "../../src/wait.ts";
-import * as where from "../../src/where.ts";
 
 const root = join(import.meta.dir, "..", "..");
 
@@ -25,25 +16,18 @@ function run(...args: string[]) {
   return { code: p.exitCode, out: p.stdout.toString(), err: p.stderr.toString() };
 }
 
-test("every module loads", () => {
-  for (const m of [child, cliIndex, config, doctor, hc, observe, roles, wait, where]) expect(Object.keys(m).length).toBeGreaterThan(0);
-  expect(Object.keys(cliIndex.PROFILES).sort()).toEqual(["claude", "codex", "omp", "pi"]);
-});
-
-test("every command and flag in DESIGN.md's Commands table exists in COMMANDS", () => {
-  const rows = designCommandsTable();
-  expect(rows.length).toBe(7);
-  for (const row of rows) {
+test("DESIGN.md's Commands table names exactly the commands and flags in COMMANDS", () => {
+  const named = designCommandsTable().flatMap((row) => {
     const cell = row.replaceAll("\\|", "/").split("|")[1]!; // the spawn cell escapes its own pipes
     const names = [...cell.matchAll(/`([a-z]+)/g)].map((m) => m[1]!);
-    const flags = [...cell.matchAll(/--[a-z-]+/g)].map((m) => m[0]);
+    const flags = [...new Set([...cell.matchAll(/--[a-z-]+/g)].map((m) => m[0]))].sort();
     for (const name of names) {
-      const cmd = COMMANDS[name];
-      expect(cmd, `command ${name}`).toBeDefined();
-      for (const f of flags) expect(Object.keys(cmd!.flags), `${name} ${f}`).toContain(f);
+      expect(COMMANDS[name], `command ${name}`).toBeDefined();
+      expect(Object.keys(COMMANDS[name]!.flags).sort(), `${name}'s flags`).toEqual(flags);
     }
-  }
-  expect(Object.keys(COMMANDS).sort()).toEqual(["collect", "doctor", "done", "setup", "spawn", "wait", "watch", "where"]);
+    return names;
+  });
+  expect(named.sort()).toEqual(Object.keys(COMMANDS).sort());
 });
 
 test("--help lists every command", () => {
@@ -63,6 +47,7 @@ test("spawn without a generated tree exits 70 with one line", () => {
   const r = run("spawn", "general", "x.md");
   expect(r.code).toBe(70);
   expect(r.err.trim().split("\n")).toHaveLength(1);
+  expect(r.err, "the missing tree is the cause, not some other internal failure").toContain("no generated pstack tree");
 });
 
 test("unknown commands, flags and bad values exit 2 with one line", () => {
