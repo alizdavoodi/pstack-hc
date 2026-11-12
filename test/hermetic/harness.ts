@@ -16,6 +16,7 @@ export type FakeScript =
   | { m: "exit"; code: number }    // exit with `code` on the first message
   | { m: "error"; msg: string }    // report error with `msg` on the first message
   | { m: "run"; sh: string }       // run `sh` in each turn (write a file, call pstack-hc done), then end the turn
+  | { m: "eat"; sh: string }       // a dialog, then swallow the first message, take a turn of its own 7 s later, then as run
   | { m: "die"; msg: string };     // print `msg` and exit before reporting any status
 
 export const FAKE_CLIS = ["claude", "codex", "pi", "omp"] as const;
@@ -47,7 +48,7 @@ function hcRaw(args: string[]): { code: number; out: string } {
 }
 
 function script(s: FakeScript): string {
-  const arg = s.m === "exit" ? String(s.code) : s.m === "error" || s.m === "die" || s.m === "ask" ? s.msg : s.m === "run" ? s.sh : "";
+  const arg = s.m === "exit" ? String(s.code) : s.m === "error" || s.m === "die" || s.m === "ask" ? s.msg : s.m === "run" || s.m === "eat" ? s.sh : "";
   return `${s.m}\n${arg}`;
 }
 

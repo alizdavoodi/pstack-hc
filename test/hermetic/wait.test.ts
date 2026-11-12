@@ -103,6 +103,21 @@ test("a child blocked at start is surfaced once, and its brief is delivered once
   await hc.end(t);
 }, 90_000);
 
+test("a brief the child swallows is not counted as delivered, and goes in again once its turn moves on", async () => {
+  const name = `eat-1-${core().parent}`;
+  core().fakeIn(await dirOf(name), { m: "eat", sh: FINISH.sh });
+  await spawnCommand(spawnFlags("general", [writeBrief(core().root)], { name: "eat" }), process.env);
+  const t = await terminalOf(name);
+  expect(hcCli(["keys", t, "enter"]).code, "the test answers the dialog as a person would").toBe(0);
+  let text = "";
+  for (let i = 0; i < 6 && !/done DONE/.test(text); i++) text += (await waitFor([name], 30)).text;
+  expect(core().log(t), "the first brief was swallowed").toContain("eaten: Read ");
+  expect(text).toMatch(new RegExp(`^${name}\\s+done DONE`, "m"));
+  expect(core().log(t).split("message: Read ").length - 1, "the brief went in again once, after the child's own turn").toBe(1);
+  expect(core().log(t), "no nudge for a brief that never went in").not.toContain("Write report.md");
+  await hc.end(t);
+}, 150_000);
+
 test("a stalled child gets exactly one nudge, then is collected as failed", async () => {
   core().fake("claude", { m: "ok" });
   const name = await spawnOne("general", "stall", { lifecycle: "remove" });

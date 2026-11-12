@@ -13,6 +13,8 @@
 #   error     report error with the argument as its message on the first message
 #   run       run the argument as a shell line in each turn, then end the turn
 #   die       print the argument and exit 1 before reporting any status, as a CLI that rejects its flags does
+#   eat       as dialog, then swallow the first message and, past hc's wait for a turn, run a turn of its own that ends
+#             idle, as codex did when its startup outlasted a dialog; then as run
 cli=$(basename "$0")
 case $cli in claude) app=claude-code ;; *) app=$cli ;; esac
 case $cli in claude|codex) end=done ;; *) end=idle ;; esac
@@ -33,13 +35,17 @@ st() { [ "$mode" = nostatus ] || printf "\033]7501;state=%s:app=%s%s%s\033\\" "$
 note "argv: $*"
 echo "fake $cli up as ${HC_TERMINAL_ID:-none}, mode $mode"
 [ "$mode" = die ] && { printf '%s\n' "$arg"; exit 1; }
-if [ "$mode" = dialog ] || [ "$mode" = dialog2 ]; then
+if [ "$mode" = dialog ] || [ "$mode" = dialog2 ] || [ "$mode" = eat ]; then
   st blocked; echo "Do you trust this folder? (press enter)"; IFS= read -r _; note "dialog answered"
 fi
 if [ "$mode" = hush ]; then
   echo "Trust this folder? (press enter)"; IFS= read -r _; note "dialog answered"; mode=ok
 fi
 st idle
+if [ "$mode" = eat ]; then
+  IFS= read -r line; while IFS= read -r -t 0.3 more; do line="$line"$'\n'"$more"; done; note "eaten: $line"
+  sleep 7; st working; st idle; mode=run
+fi
 while IFS= read -r line; do
   # A template's first message is pasted as several lines; lines that follow within a moment are the same turn.
   while IFS= read -r -t 0.3 more; do line="$line"$'\n'"$more"; done
