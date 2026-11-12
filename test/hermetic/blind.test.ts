@@ -104,6 +104,11 @@ printf "| Test | Spec sentence |\\n" > "$PSTACK_CAPSULE/.pstack/report.md"` });
   expect(JSON.parse(readFileSync(join(dir, "sealed.json"), "utf8")).files.map((f: { path: string }) => f.path))
     .toEqual(["test/unit/add.test.ts", "test/unit/sub.test.ts"]);
   expect(existsSync(join(dir, "collected-2.json"))).toBe(true);
+  const third = await round("Drop the addition test.");
+  expect(third).toContain("round 3");
+  expect(third).toContain(`sealed=${dir}/sealed (1 files)`);
+  expect(existsSync(join(dir, "sealed/test/unit/add.test.ts"))).toBe(false);
+  expect(existsSync(join(dir, "sealed/test/unit/sub.test.ts"))).toBe(true);
 }, 60_000);
 
 test("a changed input and a forged manifest are ignored while new tests are sealed", async () => {

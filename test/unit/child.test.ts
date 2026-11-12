@@ -262,6 +262,33 @@ test("a blind report cannot complete a working turn or the delivery turn", async
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
+test("a re-seal reflects the capsule as it is now, dropping a deleted test", async () => {
+  const { sealBlind } = await import("../../src/child.ts");
+  const { existsSync, mkdirSync, readdirSync } = await import("node:fs");
+  const root = mkdtempSync(join(tmpdir(), "blind-seal-")) as AbsPath;
+  const l = one({ run: root, role: "test writer" as RoleName, seats: [{ ...codex, cli: "pi" }],
+    blind: { base: "abc", dest: "test/unit" as import("../../src/test-task.ts").RelPath } });
+  const capsule = l.blind!.capsule;
+  try {
+    mkdirSync(join(capsule, ".pstack"), { recursive: true });
+    mkdirSync(join(capsule, "test/unit"), { recursive: true });
+    writeFileSync(join(l.dir, "test-task.json"), JSON.stringify({ repo: "/repo", base: "abc", dest: "test/unit", files: [] }));
+    writeFileSync(join(capsule, ".pstack/manifest.json"), JSON.stringify({ base: "abc", dest: "test/unit", files: [] }, null, 2) + "\n");
+    writeFileSync(join(capsule, ".pstack/report.md"), "round 1");
+    writeFileSync(join(capsule, "test/unit/a.test.ts"), "a");
+    writeFileSync(join(capsule, "test/unit/b.test.ts"), "b");
+    expect((await sealBlind(l))?.count).toBe(2);
+    rmSync(join(capsule, "test/unit/a.test.ts"));
+    writeFileSync(join(capsule, ".pstack/report.md"), "round 2");
+    expect(await sealBlind(l)).toMatchObject({ count: 1, ignored: [] });
+    expect(existsSync(join(l.dir, "sealed/test/unit/a.test.ts"))).toBe(false);
+    expect(readFileSync(join(l.dir, "sealed/test/unit/b.test.ts"), "utf8")).toBe("b");
+    expect(JSON.parse(readFileSync(join(l.dir, "sealed.json"), "utf8")).files.map((f: { path: string }) => f.path)).toEqual(["test/unit/b.test.ts"]);
+    expect(readFileSync(join(l.dir, "report.md"), "utf8")).toBe("round 2");
+    expect(readdirSync(l.dir).filter((n) => n.startsWith("."))).toEqual([]);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
 test("a later blind round needs a report written after the last collected round", async () => {
   const { completeBlind } = await import("../../src/child.ts");
   const { mkdirSync } = await import("node:fs");

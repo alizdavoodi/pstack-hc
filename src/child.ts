@@ -290,22 +290,26 @@ export async function sealBlind(l: Launch): Promise<SealResult | null> {
   const expected = JSON.stringify({ base: inputs.base, dest: inputs.dest, files: inputs.files }, null, 2) + "\n";
   if (entries.get(manifest) !== "file" || await readFile(join(capsule, manifest), "utf8") !== expected)
     ignored.push(`${manifest} (changed or deleted manifest)`);
+  if (entries.get(".pstack/report.md") !== "file") throw new Error("blind writer report disappeared before sealing");
   const folder = join(l.dir, "sealed") as AbsPath;
+  // Built whole beside sealed/ and swapped in, so a test deleted since the last round leaves the seal too. A crash
+  // between the renames leaves no sealed/ and no collected marker, so the next pass seals again.
+  const next = tmpBeside(folder);
   const files: { path: RelPath; sha256: string }[] = [];
   for (const [path, kind] of [...entries].sort(([a], [b]) => a.localeCompare(b))) {
     if (inputPaths.has(path) || path.startsWith(".pstack/")) continue;
     if (kind !== "file" || !path.startsWith(dest + "/")) { ignored.push(path); continue; }
     const bytes = await readFile(join(capsule, path));
-    const target = join(folder, path);
+    const target = join(next, path);
     await mkdir(dirname(target), { recursive: true });
-    // Replacing each complete file makes an interrupted seal converge on the same bytes.
-    const tmp = tmpBeside(target);
-    await writeFile(tmp, bytes);
-    await rename(tmp, target);
+    await writeFile(target, bytes);
     files.push({ path: path as RelPath, sha256: createHash("sha256").update(bytes).digest("hex") });
   }
-  await mkdir(folder, { recursive: true });
-  if (entries.get(".pstack/report.md") !== "file") throw new Error("blind writer report disappeared before sealing");
+  await mkdir(next, { recursive: true });
+  const old = tmpBeside(folder);
+  await rename(folder, old).catch((e: NodeJS.ErrnoException) => { if (e.code !== "ENOENT") throw e; });
+  await rename(next, folder);
+  await rm(old, { recursive: true, force: true });
   await replaceFile(reportPath(l.dir), await readFile(join(capsule, ".pstack/report.md"), "utf8"));
   await writeJson(join(l.dir, "sealed.json"), { base, dest, files } satisfies Sealed);
   return { folder, count: files.length, ignored };
