@@ -26,6 +26,11 @@ export const claude: CliProfile = {
       "--permission-mode", o.approvals === "full" ? "bypassPermissions" : "auto",
       // The flag is variadic, so it must not be followed by a bare word; a flag or the end of argv stops it.
       "--disallowedTools", denied.join(","),
+      // Readonly: Claude Code's own Bash sandbox, because without Edit and Write a shell command could still write the project.
+      // allowWrite alone left the cwd writable, so denyWrite names it; allowUnsandboxedCommands: false removes the escape hatch.
+      // Measured with real haiku children in both permission modes: the project write was refused, and the report write and
+      // `pstack-hc done` still ran. A JSON string survives the launch line's `sh -c` quoting, so no settings file is needed.
+      ...(o.readonly ? ["--settings", JSON.stringify({ sandbox: { enabled: true, allowUnsandboxedCommands: false, filesystem: { allowWrite: [o.dir], denyWrite: [o.cwd] } } })] : []),
     ];
   },
   refuse: () => null,

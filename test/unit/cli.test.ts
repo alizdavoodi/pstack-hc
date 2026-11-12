@@ -16,11 +16,12 @@ const seat = (cli: ResolvedSeat["cli"], model: string | null, effort: ResolvedSe
 
 describe("golden launch argv", () => {
   const claude = seat("claude", "opus", "xhigh");
+  const sandbox = JSON.stringify({ sandbox: { enabled: true, allowUnsandboxedCommands: false, filesystem: { allowWrite: ["/state/c1"], denyWrite: ["/repo"] } } });
   test.each([
     ["auto", o({}), ["claude", "--model", "opus", "--effort", "xhigh", "--add-dir", "/state/c1", "/nix/tree/pstack", "--permission-mode", "auto", "--disallowedTools", "Agent"]],
     ["full", o({ approvals: "full" }), ["claude", "--model", "opus", "--effort", "xhigh", "--add-dir", "/state/c1", "/nix/tree/pstack", "--permission-mode", "bypassPermissions", "--disallowedTools", "Agent"]],
-    ["auto readonly", o({ readonly: true }), ["claude", "--model", "opus", "--effort", "xhigh", "--add-dir", "/state/c1", "/nix/tree/pstack", "--permission-mode", "auto", "--disallowedTools", "Agent,Edit,Write,NotebookEdit"]],
-    ["full readonly", o({ approvals: "full", readonly: true }), ["claude", "--model", "opus", "--effort", "xhigh", "--add-dir", "/state/c1", "/nix/tree/pstack", "--permission-mode", "bypassPermissions", "--disallowedTools", "Agent,Edit,Write,NotebookEdit"]],
+    ["auto readonly", o({ readonly: true }), ["claude", "--model", "opus", "--effort", "xhigh", "--add-dir", "/state/c1", "/nix/tree/pstack", "--permission-mode", "auto", "--disallowedTools", "Agent,Edit,Write,NotebookEdit", "--settings", sandbox]],
+    ["full readonly", o({ approvals: "full", readonly: true }), ["claude", "--model", "opus", "--effort", "xhigh", "--add-dir", "/state/c1", "/nix/tree/pstack", "--permission-mode", "bypassPermissions", "--disallowedTools", "Agent,Edit,Write,NotebookEdit", "--settings", sandbox]],
   ])("claude %s", (_, opts, argv) => expect(PROFILES.claude.launch(claude, opts)).toEqual(argv));
 
   const codex = seat("codex", "gpt-6.1-sol", "high");
