@@ -36,6 +36,7 @@ export function newsKey(a: Action, s: ChildState, f: ChildFiles): string | null 
 
 const MAX_ATTEMPTS = 3;
 export const NUDGE = "Write report.md, then run pstack-hc done.";
+export const BLIND_NUDGE = "Write .pstack/report.md, then end your turn.";
 
 /** Pure; first match wins. `report` is reportPath(l.dir), passed in so this module names no state file. */
 export function observe(l: Launch, t: HcTerminal | null, f: ChildFiles, screenTail: string, report: AbsPath): ChildState {

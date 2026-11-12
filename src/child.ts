@@ -1,5 +1,5 @@
-import { randomUUID } from "node:crypto";
-import { appendFile, copyFile, link, mkdir, mkdtemp, readdir, readFile, rename, rm, stat, utimes, writeFile } from "node:fs/promises";
+import { createHash, randomUUID } from "node:crypto";
+import { appendFile, copyFile, link, lstat, mkdir, mkdtemp, readdir, readFile, rename, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, resolve as resolvePath } from "node:path";
 import { insideSandbox } from "./cli/codex.ts";
 import { PROFILES } from "./cli/index.ts";
@@ -8,7 +8,7 @@ import { lifecycleFor, loadConfig, locate, parseAbsPath } from "./config.ts";
 import type { AbsPath, Config, Env, Lifecycle, Outcome } from "./config.ts";
 import { hc, LAUNCH_WAIT_S, templateDir } from "./hc.ts";
 import type { HcTerminal, Terminal } from "./hc.ts";
-import { lastLine, permissionAsk, VERDICTS } from "./observe.ts";
+import { lastLine, observe, permissionAsk, VERDICTS } from "./observe.ts";
 import type { ChildState, Verdict } from "./observe.ts";
 import { launchWords, parseRole, parseRolesFile, resolve, roleKind } from "./roles.ts";
 import type { CliName, EffortFlag, ParentSeat, ResolvedSeat, RoleName, RolesFile } from "./roles.ts";
@@ -126,7 +126,8 @@ export async function doneMarkers(run: AbsPath): Promise<ReadonlySet<string>> {
 
 /** launch.json is written by this module only, so it is trusted. */
 export async function readLaunch(dir: AbsPath): Promise<Launch> {
-  return JSON.parse(await readFile(join(dir, "launch.json"), "utf8")) as Launch;
+  const l = JSON.parse(await readFile(join(dir, "launch.json"), "utf8")) as Launch;
+  return { ...l, blind: l.blind ?? null };
 }
 
 /** Milliseconds since the launch was planned. */
@@ -234,6 +235,79 @@ export const writeReplaced = (dir: AbsPath, r: Replaced) => writeJson(join(dir, 
 /** Written last, so a crash before it leaves the round uncollected. */
 export function writeCollected(dir: AbsPath, c: Collected): Promise<void> {
   return writeJson(collectedPath(dir, c.round), c);
+}
+
+const recordDone = (dir: AbsPath, round: number, verdict: Verdict) =>
+  createOnce(join(dir, `done-${round}.json`), JSON.stringify({ round, verdict, ms: Date.now() }) + "\n");
+
+const lastReportMarker = async (dir: AbsPath, f: ChildFiles) => {
+  const mtime = (name: string) => stat(join(dir, name)).then((s) => s.mtimeMs, () => 0);
+  return Math.max(await mtime(`done-${f.doneRounds}.json`), await mtime(`collected-${f.collectedRounds}.json`));
+};
+
+/** Both hands can publish the same round. No extra completion state or second collection path. */
+export async function completeBlind(l: Launch, t: HcTerminal | null, f: ChildFiles): Promise<ChildFiles> {
+  if (!l.blind || f.doneRounds > f.collectedRounds || f.collectedRounds > 0 || observe(l, t, f, "", reportPath(l.dir)).s !== "stalled") return f;
+  const meta = join(l.blind.capsule, ".pstack");
+  if (!(await lstat(meta)).isDirectory()) return f;
+  const report = join(meta, "report.md");
+  const s = await lstat(report).catch(() => null);
+  if (!s?.isFile() || s.mtimeMs <= await lastReportMarker(l.dir, f) || !(await readFile(report, "utf8")).trim()) return f;
+  await recordDone(l.dir, Math.max(f.doneRounds, f.collectedRounds) + 1, "DONE");
+  return readChildFiles(l.dir);
+}
+
+export type Sealed = { base: string; dest: RelPath; files: readonly { path: RelPath; sha256: string }[] };
+export type SealResult = { folder: AbsPath; count: number; ignored: readonly string[] };
+
+/** Walk without following symlinks, including a symlink that replaces an input directory. */
+async function capsuleEntries(root: AbsPath, prefix = ""): Promise<Map<string, "file" | "other">> {
+  const out = new Map<string, "file" | "other">();
+  for (const e of await readdir(join(root, prefix), { withFileTypes: true })) {
+    const path = prefix ? `${prefix}/${e.name}` : e.name;
+    if (e.isDirectory()) for (const [p, kind] of await capsuleEntries(root, path)) out.set(p, kind);
+    else out.set(path, e.isFile() ? "file" : "other");
+  }
+  return out;
+}
+
+/** The trusted input list is outside the writer's barrier. A changed capsule manifest cannot bless a new file. */
+export async function sealBlind(l: Launch): Promise<SealResult | null> {
+  if (!l.blind) return null;
+  const { capsule, base, dest } = l.blind;
+  const inputs = JSON.parse(await readFile(join(l.dir, "test-task.json"), "utf8")) as CapsuleInputs;
+  const entries = await capsuleEntries(capsule);
+  const ignored: string[] = [];
+  const inputPaths = new Set(inputs.files.map((f) => String(f.path)));
+  for (const file of inputs.files) {
+    if (entries.get(file.path) !== "file") { ignored.push(`${file.path} (changed or deleted input)`); continue; }
+    const bytes = await readFile(join(capsule, file.path));
+    const blob = createHash(file.blob.length === 64 ? "sha256" : "sha1").update(`blob ${bytes.length}\0`).update(bytes).digest("hex");
+    if (blob !== file.blob) ignored.push(`${file.path} (changed input)`);
+  }
+  const manifest = ".pstack/manifest.json";
+  const expected = JSON.stringify({ base: inputs.base, dest: inputs.dest, files: inputs.files }, null, 2) + "\n";
+  if (entries.get(manifest) !== "file" || await readFile(join(capsule, manifest), "utf8") !== expected)
+    ignored.push(`${manifest} (changed or deleted manifest)`);
+  const folder = join(l.dir, "sealed") as AbsPath;
+  const files: { path: RelPath; sha256: string }[] = [];
+  for (const [path, kind] of [...entries].sort(([a], [b]) => a.localeCompare(b))) {
+    if (inputPaths.has(path) || path.startsWith(".pstack/")) continue;
+    if (kind !== "file" || !path.startsWith(dest + "/")) { ignored.push(path); continue; }
+    const bytes = await readFile(join(capsule, path));
+    const target = join(folder, path);
+    await mkdir(dirname(target), { recursive: true });
+    // Replacing each complete file makes an interrupted seal converge on the same bytes.
+    const tmp = tmpBeside(target);
+    await writeFile(tmp, bytes);
+    await rename(tmp, target);
+    files.push({ path: path as RelPath, sha256: createHash("sha256").update(bytes).digest("hex") });
+  }
+  await mkdir(folder, { recursive: true });
+  if (entries.get(".pstack/report.md") !== "file") throw new Error("blind writer report disappeared before sealing");
+  await replaceFile(reportPath(l.dir), await readFile(join(capsule, ".pstack/report.md"), "utf8"));
+  await writeJson(join(l.dir, "sealed.json"), { base, dest, files } satisfies Sealed);
+  return { folder, count: files.length, ignored };
 }
 
 export function parseChildName(s: string): ChildName {
@@ -557,14 +631,13 @@ export async function done(flags: DoneFlags, env: Env): Promise<Outcome> {
   if (!text.trim()) return { code: 1, text: `pstack-hc done: refused: write your full answer to ${report} first, then run pstack-hc done again` };
   const f = await readChildFiles(dir);
   // A report no newer than the last round's marker is that round's answer, left in place.
-  const mtime = (file: string) => stat(join(dir, file)).then((x) => x.mtimeMs, () => 0);
-  const last = Math.max(await mtime(`done-${f.doneRounds}.json`), await mtime(`collected-${f.collectedRounds}.json`));
+  const last = await lastReportMarker(dir, f);
   if ((await stat(report)).mtimeMs <= last)
     return { code: 1, text: `pstack-hc done: refused: ${report} still holds the last round's answer. Write this round's full answer to it, then run pstack-hc done again` };
   const verdict = flags.status ?? "DONE";
   // Rounds share one count with the parent's collections, so a follow-up after a failed round still reads as new.
   for (let round = Math.max(f.doneRounds, f.collectedRounds) + 1; ; round++) {
-    if (await createOnce(join(dir, `done-${round}.json`), JSON.stringify({ round, verdict, ms: Date.now() }) + "\n"))
+    if (await recordDone(dir, round, verdict))
       return { code: 0, text: `done: round ${round}, ${verdict}. End your turn now.` };
   }
 }

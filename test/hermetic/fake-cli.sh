@@ -12,6 +12,7 @@
 #   exit      exit with the code in the argument (default 1) on the first message
 #   error     report error with the argument as its message on the first message
 #   run       run the argument as a shell line in each turn, then end the turn
+#   blind     write one test and the capsule report, without pstack-hc done
 #   die       print the argument and exit 1 before reporting any status, as a CLI that rejects its flags does
 #   eat       as dialog, then swallow the first message and, past hc's wait for a turn, run a turn of its own that ends
 #             idle, as codex did when its startup outlasted a dialog; then as run
@@ -55,6 +56,11 @@ while IFS= read -r line; do
     error) st error "$arg"; continue ;;
   esac
   st working
+  if [ "$mode" = blind ]; then
+    mkdir -p "$PSTACK_CAPSULE/test/unit" "$PSTACK_CAPSULE/.pstack"
+    printf 'test("sum", () => expect(add(2, 3)).toBe(5));\n' > "$PSTACK_CAPSULE/test/unit/add.test.ts"
+    printf '| Test | Spec sentence | Why |\n| sum | Returns the sum. | Checks addition. |\n' > "$PSTACK_CAPSULE/.pstack/report.md"
+  fi
   [ "$mode" = run ] && (sh -c "$arg") >> "$log" 2>&1
   if [ "$mode" = ask ]; then
     st blocked "$arg" permission; echo "$arg (enter approves)"; IFS= read -r _; note "permission answered"; mode=ok

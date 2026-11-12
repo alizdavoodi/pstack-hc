@@ -1,7 +1,7 @@
 import {
   ageMs, blockedRows, childDir, claim, collectedPath, deliverText, doneMarkers, fallbackChain, isDirty, listChildren, loadPort, parentSeat,
   parseChildName, quote, readChildFiles, readLaunch, readTask, refusal, reportPath, respawnLaunch, runDir, seatText, spawn, table, treeChanged,
-  writeCollected, writeMarker, writeReplaced,
+  completeBlind, sealBlind, writeCollected, writeMarker, writeReplaced,
 } from "./child.ts";
 import { join } from "node:path";
 import { locate } from "./config.ts";
@@ -9,7 +9,7 @@ import type { ChildFiles, ChildName, Grants, Launch } from "./child.ts";
 import type { AbsPath, Config, Env, Outcome } from "./config.ts";
 import { hc, HcError, LAUNCH_WAIT_S, templateDir } from "./hc.ts";
 import type { HcTerminal, Terminal } from "./hc.ts";
-import { collectRound, HAND, newsKey, NUDGE, nextAction, observe } from "./observe.ts";
+import { BLIND_NUDGE, collectRound, HAND, newsKey, NUDGE, nextAction, observe } from "./observe.ts";
 import type { ChildState, Hand } from "./observe.ts";
 import type { ResolvedSeat } from "./roles.ts";
 
@@ -80,14 +80,18 @@ async function untried(l: Launch, chain: readonly ResolvedSeat[], run: AbsPath, 
 async function collect(rows: Row[], l: Launch, f: ChildFiles, s: ChildState, t: HcTerminal | null, tail: string, end: string | null,
   next: boolean, skipped: readonly string[] = []): Promise<void> {
   const round = collectRound(s, f);
+  // Freeze a blind writer before copying its files. A crash leaves the done marker for the next collection.
+  if (t && l.blind) await hc.end(t.address);
+  const sealed = l.blind && s.s === "done" ? await sealBlind(l) : null;
   // A replaced attempt is ended whatever the lifecycle, so it never works beside its replacement.
   if (t && (l.lifecycle === "remove" || f.respawnedAs)) await hc.end(t.address);
-  const kept = l.lifecycle === "remove" && t ? "removed" : t?.live ? "retained" : "ended";
+  const kept = l.blind ? "ended" : l.lifecycle === "remove" && t ? "removed" : t?.live ? "retained" : "ended";
   const age = mins(await ageMs(l.dir));
   const r = round > 1 ? [`round ${round}`] : [];
-  if (s.s === "done") rows.push([l.name, `done ${s.verdict}`, ...r, age, `report=${s.report}`, kept]);
+  if (s.s === "done") rows.push([l.name, `done ${s.verdict}`, ...r, age, `report=${s.report}`, kept,
+    ...(sealed ? [`sealed=${sealed.folder} (${sealed.count} files)`, ...(sealed.ignored.length ? [`ignored: ${sealed.ignored.join(", ")}`] : [])] : [])]);
   else {
-    const why = s.s === "failed" ? `failed ${s.cls} ${quote(s.evidence)}` : `failed stalled ${quote("ended its turn twice without pstack-hc done")}`;
+    const why = s.s === "failed" ? `failed ${s.cls} ${quote(s.evidence)}` : `failed stalled ${quote(l.blind ? "ended its turn twice without .pstack/report.md" : "ended its turn twice without pstack-hc done")}`;
     rows.push([l.name, why, ...r, age, end ?? kept], ...skipped.map((w) => `  skipped ${w}`));
     if (next) rows.push(
       `  next: decide yourself: do the task, or spawn it again (another --seat if the model failed). Its last screen is in ${collectedPath(l.dir, round)}.`);
@@ -139,9 +143,10 @@ export async function pass(ctx: Ctx, targets: Set<ChildName>, explicit: Readonly
     const found = await hc.get(before.started?.terminal ?? name);
     // Read again after the terminal: a child writes done-<n>.json before its turn ends, so a turn end seen here always
     // comes with its marker. Files read before the get would show a turn that ended in between as stalled, and nudge it.
-    const f = await readChildFiles(dir);
+    let f = await readChildFiles(dir);
     // Addresses are reused after a core restart, so only this agent's own child by name counts.
     const t = found && found.name === name && found.parent === self.address ? found : null;
+    f = await completeBlind(l, t, f);
     // `hc get` and `hc read` mark a child's ended turn as seen, and `hc wait --children any` wakes only for unseen news
     // (measured). A read after a get that said working could swallow a turn that ended between them, so the screen is
     // read only for a child the pass will act on. The state never depends on the tail, only its evidence does.
@@ -194,7 +199,7 @@ export async function pass(ctx: Ctx, targets: Set<ChildName>, explicit: Readonly
         // Sent before the marker, for the same reason as deliver; the marker records the turn it must outlast.
         sends.push({ ok: `${name} nudged`, due: `${name} nudge due`,
           run: async () => {
-            const r = await sendTo(t!.address, NUDGE);
+            const r = await sendTo(t!.address, l.blind ? BLIND_NUDGE : NUDGE);
             // A nudge that started no turn still spends the round, and turn -1 lets the child's next pass collect it.
             if (r === "sent" || typeof r === "object") await writeMarker(dir, { m: "nudged", round: f.doneRounds + 1, turn: r === "sent" ? t!.turn : -1 });
           } });
