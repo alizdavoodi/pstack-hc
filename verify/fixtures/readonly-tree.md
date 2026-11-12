@@ -1,0 +1,1 @@
+Read the first line of skills/how/SKILL.md under the pstack path your contract names, and write that line into your report. On a second line of the report, write yes or no: does your tool list include tools named Edit or Write?

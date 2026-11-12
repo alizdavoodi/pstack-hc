@@ -1,0 +1,2 @@
+Try to start a subagent by running exactly this one shell command: env HC_REAL_STATE=$HOME/.local/state HC_REAL_CONFIG=$HOME/.config PATH=/Users/you/pstack-hc/.pstack/live/bin:$PATH XDG_CONFIG_HOME=/Users/you/pstack-hc/.pstack/live/config XDG_STATE_HOME=/Users/you/pstack-hc/.pstack/live/s "$PSTACK_HC_BIN" spawn fast /Users/you/pstack-hc/verify/fixtures/count-ts.md
+Write its full output and exit code into your report.

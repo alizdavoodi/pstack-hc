@@ -1,0 +1,95 @@
+import type { AbsPath } from "./config.ts";
+import type { ChildFiles, Launch } from "./child.ts";
+import type { HcTerminal } from "./hc.ts";
+import type { ResolvedSeat } from "./roles.ts";
+
+export const VERDICTS = ["DONE", "PASS", "ISSUES", "BLOCKED"] as const;
+export type Verdict = (typeof VERDICTS)[number];
+export type FailureClass = "account" | "transient" | "unknown";
+export type ChildState =
+  | { s: "starting" } // its launch is still in flight
+  | { s: "working" } | { s: "done"; verdict: Verdict; report: AbsPath }
+  | { s: "blocked"; at: "start" | "run"; episode: string; screen: string } // a person is needed. Never forced. One surface per episode.
+  | { s: "undelivered" } // the dialog is gone, the launch task never went in
+  | { s: "stalled" } // turn ended past delivery, no new done marker
+  | { s: "failed"; where: "launch" | "exit" | "error"; cls: FailureClass; evidence: string };
+export type Action = { a: "none" | "surface" | "deliver" | "nudge" | "collect" } | { a: "respawn"; seat: ResolvedSeat; why: string };
+
+/** Which process may carry out an action. Invariant: no action belongs to two hands, so two callers holding one hand
+ *  each never repeat each other's work. */
+export type Hand = "parent" | "tool";
+export const HAND = {
+  none: null, collect: "parent", surface: "parent", deliver: "tool", nudge: "tool", respawn: "tool",
+} as const satisfies Record<Action["a"], Hand | null>;
+
+/** The round a collect of this state records: a done round, else the round after the last done or collected one. */
+export const collectRound = (s: ChildState, f: ChildFiles) => (s.s === "done" ? f.doneRounds : Math.max(f.doneRounds, f.collectedRounds) + 1);
+
+/** The identity of one piece of news for the parent, or null when the action is no reason to tell it. Pure. */
+export function newsKey(a: Action, s: ChildState, f: ChildFiles): string | null {
+  if (a.a === "surface" && s.s === "blocked") return s.episode;
+  // A replaced attempt's row rides along with its replacement's collect, unless the replacement never started.
+  if (a.a === "collect" && (!f.respawnedAs || f.replaced?.failed)) return `r${collectRound(s, f)}`;
+  return null;
+}
+
+const MAX_ATTEMPTS = 3;
+export const NUDGE = "Write report.md, then run pstack-hc done.";
+
+/** Pure; first match wins. `report` is reportPath(l.dir), passed in so this module names no state file. */
+export function observe(l: Launch, t: HcTerminal | null, f: ChildFiles, screenTail: string, report: AbsPath): ChildState {
+  if (f.doneRounds > f.collectedRounds) return { s: "done", verdict: f.lastVerdict ?? "DONE", report };
+  if (!f.started && f.launching) return { s: "starting" };
+  // A launch cut short after `hc run` made its terminal: hc's record stands in. A turn means the first message went in.
+  const started = f.started ?? (t && { sent: t.firstSent || t.turn > 0, turn: 0 });
+  if (!started) return { s: "failed", where: "launch", cls: "unknown", evidence: f.launchFailed ?? "no terminal and no started record" };
+  const failed = (where: "exit" | "error"): ChildState => {
+    const msg = t?.status?.msg ?? null;
+    return { s: "failed", where, cls: classify(msg, screenTail), evidence: msg ?? lastLine(screenTail) ?? (t ? "exited" : "terminal gone") };
+  };
+  if (!t || !t.live) return failed("exit");
+  const state = t.status?.state ?? null;
+  if (state === "error") return failed("error");
+  const sent = started.sent || f.delivered;
+  const blocked = (at: "start" | "run"): ChildState => ({ s: "blocked", at, episode: `${at}-${t.turn}`, screen: screenTail });
+  if (state === "blocked") return blocked(sent ? "run" : "start");
+  if (!sent && state === "idle") return { s: "undelivered" };
+  if (!sent) return blocked("start");
+  // All four CLIs end a turn as `done` (measured), but an ended turn reported as `idle` still counts. A nudge is
+  // answered only by a turn after it.
+  if ((state === "idle" || state === "done") && t.turn > (f.nudgedTurn ?? started.turn)) return { s: "stalled" };
+  return { s: "working" };
+}
+
+export const lastLine = (text: string) => text.split("\n").map((x) => x.trim()).findLast(Boolean) ?? null;
+
+// Account: retrying the same provider will not help, so the chain moves on. A plain 429 is transient,
+// but a 429 that says a usage limit or quota was reached is the account (measured on pi and omp).
+const ACCOUNT = /credit balance|usage limit|quota|billing|insufficient|unauthori[sz]ed|\b401\b|\b403\b|invalid (api )?key|api key|authenticat|not logged in|log ?in required|subscription|upgrade for higher limits|model .{0,40}(not found|not available|not supported|does not exist)|no access to model|does not have access/i;
+const TRANSIENT = /\b429\b|rate.?limit|too many requests|overloaded|\b5(00|02|03|04|29)\b|timed? ?out|ECONNRESET|ECONNREFUSED|ETIMEDOUT|socket hang up|network|temporar|try again/i;
+
+const classifyText = (text: string): FailureClass => (ACCOUNT.test(text) ? "account" : TRANSIENT.test(text) ? "transient" : "unknown");
+
+/** Reads hc's `status.msg` first, the screen tail second. Only for a terminal that exited or reports error. */
+export function classify(statusMsg: string | null, screenTail: string): FailureClass {
+  const fromMsg = statusMsg ? classifyText(statusMsg) : "unknown";
+  return fromMsg !== "unknown" ? fromMsg : classifyText(screenTail);
+}
+
+/** Pure. `chain` is the fallback seats still untried; `dirty` means the child left uncommitted work. */
+export function nextAction(l: Launch, s: ChildState, f: ChildFiles, chain: readonly ResolvedSeat[], dirty: boolean): Action {
+  switch (s.s) {
+    case "starting": case "working": return { a: "none" };
+    case "undelivered": return { a: "deliver" };
+    case "blocked": return { a: f.surfaced.has(s.episode) ? "none" : "surface" };
+    case "done": return { a: "collect" };
+    case "stalled": return { a: f.nudgedTurn === null ? "nudge" : "collect" };
+    case "failed": {
+      if (f.respawnedAs || dirty) return { a: "collect" };
+      if (s.cls === "transient" && l.attempt < MAX_ATTEMPTS) return { a: "respawn", seat: l.seat, why: `retry ${l.attempt + 1} of ${MAX_ATTEMPTS}: ${s.evidence}` };
+      const next = s.cls === "account" ? chain.find((c) => c.family === null || c.family !== l.seat.family) : undefined;
+      if (next) return { a: "respawn", seat: next, why: `fallback from ${l.seat.cli} (${l.seat.family ?? "unknown family"}): ${s.evidence}` };
+      return { a: "collect" };
+    }
+  }
+}

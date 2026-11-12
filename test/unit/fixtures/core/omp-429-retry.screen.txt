@@ -1,0 +1,1 @@
+ Error: Retry failed after 1 attempts: Provider requested 1800000ms wait, exceeds retry.maxDelayMs (300000ms). Original error: HTTP 429 from https://ollama.com/api/chat

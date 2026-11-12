@@ -1,0 +1,24 @@
+{
+  "roles": [
+    {
+      "name": "how explorer",
+      "kind": "single",
+      "default": "grok"
+    },
+    {
+      "name": "judgment and prose",
+      "kind": "single",
+      "default": "opus"
+    },
+    {
+      "name": "arena runners",
+      "kind": "panel",
+      "default": "opus, fable"
+    },
+    {
+      "name": "arena cross-judge pool",
+      "kind": "pool",
+      "default": "opus, fable"
+    }
+  ]
+}

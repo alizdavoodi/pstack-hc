@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# Stand-in for claude, codex, pi and omp: the harness links each name to this file.
+# It reports status through OSC 7501, which is what makes hc deliver a template's first message.
+# The script comes from $PSTACK_FAKE/dirs/<$PSTACK_HC_DIR with / as _>.mode, else $PSTACK_FAKE/<cli>.mode, else "ok".
+# Its first line is the mode; the rest of the file is the mode's argument.
+#   ok        end each turn
+#   nostatus  never report status
+#   dialog    stay blocked at start until a line arrives, then idle without starting a turn
+#   dialog2   as dialog, then block again inside the first turn until another line arrives
+#   exit      exit with the code in the argument (default 1) on the first message
+#   error     report error with the argument as its message on the first message
+#   run       run the argument as a shell line in each turn, then end the turn
+#   die       print the argument and exit 1 before reporting any status, as a CLI that rejects its flags does
+cli=$(basename "$0")
+case $cli in claude) app=claude-code ;; *) app=$cli ;; esac
+case $cli in claude|codex) end=done ;; *) end=idle ;; esac
+
+spec=
+own=$PSTACK_FAKE/dirs/$(printf %s "$PSTACK_HC_DIR" | tr / _).mode
+if [ -n "$PSTACK_HC_DIR" ] && [ -f "$own" ]; then spec=$own
+elif [ -f "$PSTACK_FAKE/$cli.mode" ]; then spec=$PSTACK_FAKE/$cli.mode; fi
+mode=ok; arg=
+if [ -n "$spec" ]; then mode=$(head -n 1 "$spec"); arg=$(tail -n +2 "$spec"); fi
+
+log=$PSTACK_FAKE/log/${HC_TERMINAL_ID:-none}.txt
+mkdir -p "$PSTACK_FAKE/log"
+note() { printf '%s\n' "$*" >> "$log"; }
+# msg travels base64-encoded in the record (measured against hc 0.1.20).
+st() { [ "$mode" = nostatus ] || printf "\033]7501;state=%s:app=%s%s\033\\" "$1" "$app" "${2:+:msg=$(printf %s "$2" | base64 | tr -d "\n")}"; }
+
+note "argv: $*"
+echo "fake $cli up as ${HC_TERMINAL_ID:-none}, mode $mode"
+[ "$mode" = die ] && { printf '%s\n' "$arg"; exit 1; }
+if [ "$mode" = dialog ] || [ "$mode" = dialog2 ]; then
+  st blocked; echo "Do you trust this folder? (press enter)"; IFS= read -r _; note "dialog answered"
+fi
+st idle
+while IFS= read -r line; do
+  # A template's first message is pasted as several lines; lines that follow within a moment are the same turn.
+  while IFS= read -r -t 0.3 more; do line="$line"$'\n'"$more"; done
+  note "message: $line"
+  case $mode in
+    exit) exit "${arg:-1}" ;;
+    error) st error "$arg"; continue ;;
+  esac
+  st working
+  [ "$mode" = run ] && (sh -c "$arg") >> "$log" 2>&1
+  if [ "$mode" = dialog2 ]; then
+    st blocked; echo "Allow this command? (press enter)"; IFS= read -r _; note "second dialog answered"; mode=ok
+  fi
+  st "$end"
+done

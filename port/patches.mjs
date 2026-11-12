@@ -1,0 +1,65 @@
+// Scripts and agent files are run or loaded, not read through a skill's injected rows, so each port change to one is an exact find and replace here.
+// So is any upstream prose the port removes, so that a change to it fails the build instead of passing silently.
+// A find text must occur exactly once, or the build fails (G7). `{{pstack}}` becomes the absolute tree path.
+
+export const PATCHES = {
+  // The audit marks a worktree in use when a recent chat touched it. A Cursor-only path would make every chat invisible and call in-use worktrees safe to delete.
+  // So it reads every CLI's folders, the worktree's own as well as the main repo's, and when it cannot reach them no worktree is safe.
+  "skills/poteto-mode/scripts/worktree-audit.sh": [
+    {
+      find: [
+        "# Transcripts dir: ~/.cursor/projects/<slugified-repo-path>/agent-transcripts.",
+        "slug=$(printf '%s' \"$main_wt\" | sed 's#^/##; s#/#-#g')",
+        'transcripts="$HOME/.cursor/projects/$slug/agent-transcripts"',
+      ].join("\n"),
+      replace: [
+        "# Transcript folders: `pstack-hc where transcripts <path>` prints every CLI's folder for a path, with no hc terminal.",
+        "# A child reaches the executable through $PSTACK_HC_BIN. Without it or rg, chats are unknown and no worktree is called safe.",
+        'hc_bin="${PSTACK_HC_BIN:-$(command -v pstack-hc)}"',
+        'folders() { [ -n "$hc_bin" ] && "$hc_bin" where transcripts "$1" 2>/dev/null; }',
+        'command -v rg >/dev/null 2>&1 && main_dirs=$(folders "$main_wt") && chats=known || chats=unknown',
+      ].join("\n"),
+    },
+    {
+      find: [
+        '\tif [ -d "$transcripts" ]; then',
+        '\t\tf=$(rg -l -e "${wt}/" -e "${wt}\\"" "$transcripts" 2>/dev/null \\',
+      ].join("\n"),
+      replace: [
+        "\t# Any transcript in a folder keyed by the worktree's own path counts. A folder the main repo lists too is keyed by no path",
+        "\t# (codex files sessions by date), so there, as in the main repo's folders, only a transcript naming the worktree counts.",
+        '\tif [ "$chats" = unknown ] || ! wt_dirs=$(folders "$wt"); then last="?"',
+        "\telse",
+        "\t\tf=$( { printf '%s\\n' \"$wt_dirs\" | grep -vxF -f <(printf '%s\\n' \"$main_dirs\") | while read -r d; do find \"$d\" -type f; done",
+        "\t\t\tprintf '%s\\n' \"$main_dirs\" | while read -r d; do [ -n \"$d\" ] && rg -l -e \"${wt}/\" -e \"${wt}\\\"\" \"$d\"; done; } 2>/dev/null \\",
+      ].join("\n"),
+    },
+    { find: 'if [ "$recent" = yes ]; then bucket=verify-recent-chat', replace: 'if [ "$recent" = yes ] || [ "$last" = "?" ]; then bucket=verify-recent-chat' },
+  ],
+  // The agent file is read by a child as its persona; the tree's own path replaces the search through Cursor's plugin cache.
+  "agents/poteto-agent.md": [
+    {
+      find: "With no path, before any other work, search `~/.cursor/plugins/` for a file whose path ends in `skills/poteto-mode/SKILL.md`. If more than one file matches, use the copy whose `.cursor-plugin/plugin.json` has the highest `version`. Your skill catalog hides this skill, so a missing catalog entry does not mean pstack is absent. If no such file exists, stop and tell your parent.",
+      replace: "With no path, read `{{pstack}}/skills/poteto-mode/SKILL.md`. Your skill catalog may hide this skill, so a missing catalog entry does not mean pstack is absent.",
+    },
+  ],
+  // No adapter document exists in the port, and upstream measured that a pointer to one competes with the inlined block.
+  // This paragraph is upstream's Claude Code install text, so it goes whole; G10 fails on any other line that links the adapter.
+  "skills/poteto-help/SKILL.md": [
+    {
+      find: "pstack is built for Cursor, and it also installs in Claude Code with `/plugin marketplace add cursor/plugins`, then `/plugin install pstack@cursor-plugins`. There, each command takes a `pstack:` prefix, such as `/pstack:poteto-mode`. The [Claude Code adapter](../../docs/harness/claude-code.md) maps the Cursor names, and a step that needs a Cursor-only feature, such as Bugbot or Automations, is skipped with a one-line note.\n\n",
+      replace: "",
+    },
+  ],
+};
+
+/** Replaces setup-pstack steps 1 to 6. The port owns one TOML file for every CLI, so no model writes a rule file. */
+export const SETUP_SECTION = `### 1 to 6. Configure pstack-hc
+
+pstack-hc keeps every role's models in one file for every CLI, \`~/.config/pstack-hc/config.toml\`.
+
+1. Run \`pstack-hc setup\`. It writes that file from the CLIs and models it detects. It never overwrites a file that exists.
+2. Run \`pstack-hc doctor\` and show the user the role table it prints, with every problem it reports.
+3. To change a role, the budget or the \`fallback\` models, edit the file with the user, following the comments in it. A seat is \`<cli>:<model> [effort]\` or \`inherit-parent\`, and a list is a panel.
+4. Run \`pstack-hc doctor\` again until it reports no problem. Never write a \`pstack-models\` rule file.
+`;

@@ -1,0 +1,1 @@
+HTTP 429 from https://ollama.com/api/chat you (someone) have reached your session usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 00000000-0000-0000-0000-000000000000)

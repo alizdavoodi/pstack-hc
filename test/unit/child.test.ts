@@ -1,0 +1,177 @@
+import { expect, test } from "bun:test";
+import { mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Refused, childName, composeBrief, done, launchEnv, nextBlocked, plan, readChildFiles, respawnLaunch, writeMarker } from "../../src/child.ts";
+import type { Launch, PlanInput, SpawnFlags } from "../../src/child.ts";
+import type { AbsPath, Config } from "../../src/config.ts";
+import type { HcTerminal, Terminal } from "../../src/hc.ts";
+import type { ResolvedSeat, RoleName } from "../../src/roles.ts";
+
+const contract = readFileSync(join(import.meta.dir, "..", "..", "port", "contract.md"), "utf8");
+const claude: ResolvedSeat = { cli: "claude", model: "opus", effort: "xhigh", family: "anthropic", via: "role" };
+const codex: ResolvedSeat = { cli: "codex", model: "gpt-6.1-sol", effort: "high", family: "openai", via: "role" };
+const grants = { tree: "/nix/tree/pstack" as AbsPath, templates: "/cfg/herdr-core/templates" as AbsPath };
+const cfg: Config = { budget: "large", approvals: "auto", onDone: "retain", onDoneByRole: new Map([["how explorer" as RoleName, "remove"]]), roles: new Map() };
+const self = (labels: Record<string, string> = {}): HcTerminal =>
+  ({ address: "t1s3" as Terminal, name: "main", live: true, status: null, turn: 0, parent: null, labels, argv: [], firstSent: true, created: 1 });
+const flags = (p: Partial<SpawnFlags> = {}): SpawnFlags => ({ role: "general", briefs: ["b.md"], subagentType: null, readonly: false,
+  environment: null, cloudBaseBranch: null, effort: null, seat: null, unlike: null, name: null, maySpawn: false, lifecycle: null, ...p });
+const input = (p: Partial<PlanInput> = {}): PlanInput => ({ self: self(), role: "general" as RoleName, seats: [claude], briefs: ["/b/1.md" as AbsPath],
+  flags: flags(), cfg, run: "/s/run" as AbsPath, taken: new Set(), cwd: "/repo" as AbsPath, repo: { repo: "/repo" as AbsPath, common: "/repo/.git" as AbsPath, signs: false }, bin: "/nix/out/bin/pstack-hc" as AbsPath,
+  grants, gitReadonly: false, ...p });
+const one = (p: Partial<PlanInput> = {}): Launch => plan(input(p))[0]!.launch;
+const refusal = (p: Partial<PlanInput>) => { try { plan(input(p)); return null; } catch (e) { expect(e).toBeInstanceOf(Refused); return (e as Error).message; } };
+
+test("a child of the main agent is at depth 1, may not spawn, and is granted its state dir and the tree", () => {
+  const l = one();
+  expect(l).toMatchObject({ name: "general-1-t1s3", depth: 1, maySpawn: false, attempt: 1, replaces: null, parent: "t1s3", lifecycle: "retain",
+    dir: "/s/run/general-1-t1s3", cwd: "/repo", isolate: null });
+  expect(l.argv).toEqual(["claude", "--model", "opus", "--effort", "xhigh", "--add-dir", "/s/run/general-1-t1s3", "/nix/tree/pstack", "--permission-mode", "auto", "--disallowedTools", "Agent"]);
+  expect(launchEnv(l)).toEqual({ PSTACK_HC_DIR: "/s/run/general-1-t1s3", PSTACK_HC_BIN: "/nix/out/bin/pstack-hc" });
+});
+
+test("the grant comes from --may-spawn or a persona, never for readonly, and not at the last depth", () => {
+  expect(one({ flags: flags({ maySpawn: true }) }).maySpawn).toBe(true);
+  expect(one({ flags: flags({ subagentType: "poteto-agent" }) }).maySpawn).toBe(true);
+  expect(one({ flags: flags({ subagentType: "generalPurpose" }) })).toMatchObject({ maySpawn: false, persona: null });
+  expect(one({ flags: flags({ maySpawn: true, readonly: true }) }).maySpawn).toBe(false);
+  const granted = self({ "pstack.depth": "2", "pstack.may-spawn": "1" });
+  expect(one({ self: granted, flags: flags({ maySpawn: true }) })).toMatchObject({ depth: 3, maySpawn: false });
+});
+
+test("plan refuses before any side effect", () => {
+  expect(refusal({ self: self({ "pstack.depth": "1" }) })).toContain("you may not start subagents");
+  expect(refusal({ self: self({ "pstack.depth": "1", "pstack.may-spawn": "0" }) })).toContain("you may not start subagents");
+  expect(refusal({ self: self({ "pstack.depth": "3", "pstack.may-spawn": "1" }) })).toContain("depth 3 of 3");
+  expect(refusal({ briefs: [] })).toContain("at least one brief");
+  expect(refusal({ flags: flags({ subagentType: "explore" }) })).toContain("unknown --subagent-type explore");
+  expect(refusal({ flags: flags({ environment: "cloud" }), repo: null })).toContain("needs a git repository");
+  expect(refusal({ self: self({ "pstack.depth": "1", "pstack.may-spawn": "1" }) }), "a granted child may spawn").toBeNull();
+  expect(refusal({ flags: flags({ environment: "cloud", cloudBaseBranch: "--detach" }) })).toBe(`--cloud-base-branch --detach: a value cannot start with "-"`);
+  expect(refusal({ flags: flags({ name: "-x" }) })).toBe(`--name -x: a value cannot start with "-"`);
+  expect(refusal({ flags: flags({ environment: "cloud" }), gitReadonly: true })).toContain("which your sandbox keeps read-only");
+  const signed = { repo: "/repo" as AbsPath, common: "/repo/.git" as AbsPath, signs: true };
+  expect(refusal({ seats: [codex], flags: flags({ environment: "cloud" }), repo: signed })).toContain("codex:gpt-6.1-sol high: this repository signs its commits");
+  expect(refusal({ seats: [claude], flags: flags({ environment: "cloud" }), repo: signed }), "claude has no sandbox in the way").toBeNull();
+  const omp: ResolvedSeat = { ...claude, cli: "omp", model: "a/m", effort: "low" };
+  expect(refusal({ seats: [omp] })).toBe(`omp:a/m low: omp asks before every shell command unless approvals = "full", so an omp child cannot finish under approvals = "auto". Name another --seat`);
+  expect(refusal({ seats: [omp], cfg: { ...cfg, approvals: "full" } })).toBeNull();
+});
+
+test("children are seats times briefs, each on the next free index", () => {
+  const ps = plan(input({ seats: [claude, codex], briefs: ["/b/1.md", "/b/2.md"] as AbsPath[], taken: new Set(["general-2-t1s3"]) }));
+  expect(ps.map((p) => [p.launch.name as string, p.launch.seat.cli, p.brief as string])).toEqual([
+    ["general-1-t1s3", "claude", "/b/1.md"], ["general-3-t1s3", "claude", "/b/2.md"],
+    ["general-4-t1s3", "codex", "/b/1.md"], ["general-5-t1s3", "codex", "/b/2.md"],
+  ]);
+});
+
+test("names fit 32 characters and are stems of --name or the role", () => {
+  expect(one({ role: "arena cross-judge pool" as RoleName }).name as string).toBe("arena-cross-judge-po-1-t1s3");
+  expect(one({ flags: flags({ name: "U12" }) }).name as string).toBe("u12-1-t1s3");
+  expect(childName("a very long name for a role here", 123, 3, "t9z9z9z9z9" as Terminal) as string).toBe("a-very-long-nam-123r2-t9z9z9z9z9");
+  for (const k of [1, 99, 1000]) expect(childName("reflect judgment, divergent, synthesizer", k, 4, "t1s3" as Terminal).length).toBeLessThanOrEqual(32);
+});
+
+test("lifecycle follows the flag, then the role, then on_done", () => {
+  expect(one({ role: "how explorer" as RoleName }).lifecycle).toBe("remove");
+  expect(one({ role: "how explorer" as RoleName, flags: flags({ lifecycle: "retain" }) }).lifecycle).toBe("retain");
+});
+
+test("--environment cloud isolates in a worktree under .pstack/worktrees on branch pstack/<child>", () => {
+  const l = one({ flags: flags({ environment: "cloud", cloudBaseBranch: "main" }) });
+  expect(l.isolate as object).toEqual({ repo: "/repo", common: "/repo/.git", signs: false, branch: "pstack/general-1-t1s3", base: "main" });
+  expect(l.cwd as string).toBe("/repo/.pstack/worktrees/general-1-t1s3");
+  expect(one({ flags: flags({ environment: "cloud" }) }).isolate?.base).toBe("HEAD");
+});
+
+test("a respawn keeps the index, counts the attempt in the name and relaunches on the new seat", () => {
+  const first = one();
+  const r1 = respawnLaunch(first, codex, cfg, "/s/run" as AbsPath, grants);
+  expect(r1).toMatchObject({ name: "general-1r1-t1s3", attempt: 2, replaces: "general-1-t1s3", dir: "/s/run/general-1r1-t1s3", seat: codex });
+  expect(r1.argv[0]).toBe("codex");
+  expect(r1.argv.join(" "), "the new state dir is the one granted").toContain(`writable_roots=["/s/run/general-1r1-t1s3"]`);
+  expect(respawnLaunch(r1, codex, cfg, "/s/run" as AbsPath, grants).name as string).toBe("general-1r2-t1s3");
+  const sicko = one({ seats: [codex], flags: flags({ subagentType: "comment-sicko" }) });
+  expect(respawnLaunch(sicko, claude, cfg, "/s/run" as AbsPath, grants).argv, "a fallback from codex to claude carries the persona")
+    .toContain("/nix/tree/pstack/agents/comment-sicko.md");
+  const iso = respawnLaunch(one({ flags: flags({ environment: "cloud", maySpawn: true }) }), codex, cfg, "/s/run" as AbsPath, grants);
+  expect(iso.argv.join(" "), "a respawned worktree child is granted its own git dir and, when it may spawn, the templates")
+    .toContain(`writable_roots=["/s/run/general-1r1-t1s3","/cfg/herdr-core/templates","/repo/.git/worktrees/general-1r1-t1s3","/repo/.git/objects","/repo/.git/refs","/repo/.git/logs"]`);
+});
+
+const brief = (p: Partial<SpawnFlags>, extra: Partial<PlanInput> = {}) =>
+  composeBrief(contract, one({ flags: flags(p), ...extra }), "/nix/pstack" as AbsPath, "Do the thing.\n");
+
+test("the brief fills every placeholder and ends with the task verbatim", () => {
+  const b = brief({});
+  expect(b).not.toMatch(/\{\{|\[[a-z-]+\] /);
+  expect(b.startsWith("# Brief for general-1-t1s3 (role: general, seat: claude:opus xhigh)\n")).toBe(true);
+  expect(b).toContain("You are a subagent of t1s3, at depth 1 of 3. pstack is at /nix/pstack.");
+  expect(b).toContain("write your full answer to /s/run/general-1-t1s3/report.md, then run `/nix/out/bin/pstack-hc done`");
+  expect(b.endsWith("## Task\nDo the thing.\n")).toBe(true);
+});
+
+test("each contract tag keeps its line only when it holds", () => {
+  const plain = brief({});
+  expect(plain).toContain("- Work in /repo.");
+  expect(plain).toContain("- Subagents: you may not start any.");
+  for (const absent of ["agents/", "poteto-mode", "worktree", "Change no file", "spawn`"]) expect(plain).not.toContain(absent);
+
+  const p = brief({ subagentType: "poteto-agent" }, { seats: [codex] });
+  expect(p, "codex cannot load the agent file, so the brief names it").toContain("- Read /nix/pstack/agents/poteto-agent.md in full before any work.");
+  expect(p).toContain("- Read /nix/pstack/skills/poteto-mode/SKILL.md in full");
+  expect(p).toContain("- Subagents: only with `/nix/out/bin/pstack-hc spawn`, never your built-in tool. Wherever a skill says `pstack-hc`, run /nix/out/bin/pstack-hc.");
+  expect(p).not.toContain("you may not start any");
+
+  for (const cli of ["claude", "pi", "omp"] as const) {
+    const b = brief({ subagentType: "poteto-agent" }, { seats: [{ ...claude, cli }], cfg: { ...cfg, approvals: "full" } });
+    expect(b, `${cli} loads the agent file at launch, so the brief does not repeat it`).not.toContain("agents/");
+    expect(b).toContain("- Read /nix/pstack/skills/poteto-mode/SKILL.md in full");
+  }
+
+  expect(brief({ subagentType: "comment-sicko" }, { seats: [codex] })).toContain("agents/comment-sicko.md");
+  expect(brief({ subagentType: "comment-sicko" })).not.toMatch(/agents\/|poteto-mode/);
+
+  expect(brief({ readonly: true })).toContain("- Change no file. Your report is your only write.");
+
+  const iso = brief({ environment: "cloud" });
+  expect(iso).toContain("- Work in /repo/.pstack/worktrees/general-1-t1s3, your own git worktree on branch pstack/general-1-t1s3. Commit there. Never touch /repo.");
+  expect(iso).not.toContain("- Work in /repo.\n");
+});
+
+test("a reader sees each marker absent or whole, never half-written, while done and writeMarker create it", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "marker-")) as AbsPath;
+  const report = join(dir, "report.md");
+  let reading = true;
+  const seen: string[] = [];
+  const reader = (async () => {
+    while (reading) {
+      const f = await readChildFiles(dir).catch((e: Error) => (seen.push(e.message), null));
+      if (f && f.nudgedTurn !== null && f.nudgedTurn !== 7) seen.push(`nudged turn read as ${f.nudgedTurn}`);
+    }
+  })();
+  try {
+    for (let round = 1; round <= 150; round++) {
+      writeFileSync(report, `answer ${round}`);
+      utimesSync(report, Date.now() / 1000 + round, Date.now() / 1000 + round);
+      expect(await writeMarker(dir, { m: "nudged", round, turn: 7 }), "the first writer of a marker wins").toBe(true);
+      expect(await writeMarker(dir, { m: "nudged", round, turn: 8 }), "a second writer loses").toBe(false);
+      expect((await done({ status: null }, { PSTACK_HC_DIR: dir })).code).toBe(0);
+    }
+  } finally {
+    reading = false;
+    await reader;
+    rmSync(dir, { recursive: true, force: true });
+  }
+  expect(seen.slice(0, 3)).toEqual([]);
+});
+
+test("a blocked row names `wait` only when nothing else delivers the brief or pings again", () => {
+  const t = "t4" as Terminal;
+  expect(nextBlocked(t, "start"), "polled start").toEndWith("Then `pstack-hc wait` delivers the brief.");
+  expect(nextBlocked(t, "run"), "polled run").toEndWith("Then `pstack-hc wait` picks it up again.");
+  expect(nextBlocked(t, "start", true), "watched start").toEndWith("The brief is delivered once it is answered.");
+  expect(nextBlocked(t, "run", true), "watched run").toEndWith("The next message comes when it has news.");
+});

@@ -1,0 +1,5 @@
+$ bun test
+  auth.test.ts:
+  ✗ rejects a bad token: expected 401 Unauthorized, got 200
+  1 fail
+● Wrote report.md and ran pstack-hc done --status ISSUES.

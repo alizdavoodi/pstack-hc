@@ -1,0 +1,3 @@
+[test]
+# Only this repo's tests: `result` and .pstack/out link to the generated tree, which carries upstream's own tests.
+root = "./test"

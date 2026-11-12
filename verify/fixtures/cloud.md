@@ -1,0 +1,1 @@
+Count the .ts files under src/ of your working directory, write the number into your report, then create a file named DONE.txt in your working directory containing that number and commit it on your branch.
