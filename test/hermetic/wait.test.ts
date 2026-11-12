@@ -110,7 +110,7 @@ test("a brief the child swallows is not counted as delivered, and goes in again 
   const t = await terminalOf(name);
   expect(hcCli(["keys", t, "enter"]).code, "the test answers the dialog as a person would").toBe(0);
   let text = "";
-  for (let i = 0; i < 6 && !/done DONE/.test(text); i++) text += (await waitFor([name], 30)).text;
+  for (let i = 0; i < 6 && !/done DONE/.test(text); i++) text += (await waitFor([name], 30)).text + "\n";
   expect(core().log(t), "the first brief was swallowed").toContain("eaten: Read ");
   expect(text).toMatch(new RegExp(`^${name}\\s+done DONE`, "m"));
   expect(core().log(t).split("message: Read ").length - 1, "the brief went in again once, after the child's own turn").toBe(1);
