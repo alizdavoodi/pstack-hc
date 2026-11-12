@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { HcError, NotInHc, hc, parseTerminal } from "../../src/hc.ts";
 import type { AbsPath } from "../../src/config.ts";
 import type { ChildName } from "../../src/child.ts";
-import { useCore } from "./harness.ts";
+import { hcCli, useCore } from "./harness.ts";
 
 const core = useCore();
 
@@ -49,6 +49,18 @@ test("a child blocked at start is reported unsent, and send refuses it", async (
   expect(r.reason, "hc says why the task was not sent").toContain("blocked");
   expect((await hc.get(r.terminal))?.status?.state).toBe("blocked");
   expect(await hc.send(r.terminal, "hello")).toBe("blocked");
+  await hc.end(r.terminal);
+}, 60_000);
+
+test("a send the program eats is unstarted at the turn it was typed, and the next one is sent", async () => {
+  const o = child();
+  core().fakeIn(o.dir, { m: "eat", sh: "true" });
+  const r = await hc.launch(o);
+  expect(hcCli(["keys", r.terminal, "enter"]).code, "the test answers the dialog as a person would").toBe(0);
+  for (let i = 0; i < 40 && (await hc.get(r.terminal))?.status?.state !== "idle"; i++) await Bun.sleep(100);
+  expect(await hc.send(r.terminal, "first")).toEqual({ unstarted: 0 });
+  for (let i = 0; i < 80 && (await hc.get(r.terminal))?.turn !== 1; i++) await Bun.sleep(100);
+  expect(await hc.send(r.terminal, "second")).toBe("sent");
   await hc.end(r.terminal);
 }, 60_000);
 

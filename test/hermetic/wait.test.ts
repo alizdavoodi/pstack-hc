@@ -158,6 +158,20 @@ test("a transient error retries the same seat at most twice", async () => {
 
 const nudges = async (n: string) => readdirSync(await dirOf(n)).filter((f) => f.startsWith("nudged-"));
 
+test("a nudge that starts no turn spends the round, so the child is collected as failed", async () => {
+  core().fake("claude", { m: "ok" });
+  const name = await spawnOne("general", "nu", { lifecycle: "remove" });
+  const send = hc.send;
+  try {
+    hc.send = async () => ({ unstarted: 2 }); // the child ate the nudge
+    const out = await waitFor([name], 60);
+    expect(out.text).toMatch(new RegExp(`^${name}\\s+failed stalled .* removed$`, "m"));
+    expect(await nudges(name), "one nudge, spent").toEqual(["nudged-1"]);
+  } finally {
+    hc.send = send;
+  }
+}, 90_000);
+
 test("a nudge that does not land leaves no marker and no exit 70, and goes in once the child is free", async () => {
   core().fake("claude", { m: "ok" });
   const name = await spawnOne("general", "nb", { lifecycle: "remove" });

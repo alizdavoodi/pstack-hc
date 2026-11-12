@@ -35,6 +35,7 @@ export type ChildFiles = {
   launchFailed: string | null; // why spawn could not prepare or launch it
   launching: boolean; // no started record or failure yet, and spawn is young enough to still be launching it
   delivered: boolean;
+  unstarted: ReadonlySet<number>; // turns at which a delivery was typed but started no turn
   nudgedTurn: number | null; // the child's turn when this round's nudge landed, or null when none has
   surfaced: ReadonlySet<string>; // blocked episodes already shown to the parent, as observe() keys them
   respawnedAs: ChildName | null;
@@ -74,7 +75,7 @@ export type DoneFlags = { status: Verdict | null };
 export type Collected = { round: number; state: string; verdict: Verdict | null; report: AbsPath | null; lifecycle: Lifecycle; screenTail: string };
 
 /** Parent-side markers written with O_EXCL. `turn` on a nudge is the child's turn when it was sent. */
-export type Marker = { m: "delivered" } | { m: "surfaced"; episode: string } | { m: "nudged"; round: number; turn: number } | { m: "respawned-as"; name: ChildName } | { m: "told"; key: string };
+export type Marker = { m: "delivered" } | { m: "unstarted"; turn: number } | { m: "surfaced"; episode: string } | { m: "nudged"; round: number; turn: number } | { m: "respawned-as"; name: ChildName } | { m: "told"; key: string };
 
 /** A refusal the caller can fix: main prints it with exit 1. Anything else thrown is an internal failure. */
 export class Refused extends Error {}
@@ -156,6 +157,7 @@ export async function readChildFiles(dir: AbsPath, now = Date.now()): Promise<Ch
     launchFailed,
     launching: !started && launchFailed === null && now - clock < IN_FLIGHT_MS,
     delivered: names.includes("delivered"),
+    unstarted: new Set(names.flatMap((n) => (n.startsWith("unstarted-") ? [Number(n.slice(10))] : []))),
     nudgedTurn: names.includes(`nudged-${doneRounds + 1}`) ? Number(await readFile(join(dir, `nudged-${doneRounds + 1}`), "utf8")) : null,
     surfaced: new Set(names.flatMap((n) => (n.startsWith("surfaced-") ? [n.slice(9)] : []))),
     respawnedAs,
@@ -197,6 +199,7 @@ export async function writeMarker(dir: AbsPath, marker: Marker): Promise<boolean
     : marker.m === "respawned-as" ? ["respawned-as", marker.name]
     : marker.m === "surfaced" ? [`surfaced-${marker.episode}`, ""]
     : marker.m === "told" ? [`told-${marker.key}`, ""]
+    : marker.m === "unstarted" ? [`unstarted-${marker.turn}`, ""]
     : [marker.m, ""];
   return createOnce(join(dir, file), body);
 }

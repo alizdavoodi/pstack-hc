@@ -224,10 +224,14 @@ export const hc = {
     return bad(`wait reason ${JSON.stringify(reason)}`);
   },
 
-  async send(t: Terminal, text: string): Promise<"sent" | "blocked" | "finished"> {
+  /** `unstarted` holds the turn the text was typed at. */
+  async send(t: Terminal, text: string): Promise<"sent" | { unstarted: number } | "blocked" | "finished"> {
     try {
-      await call(["send", t, text, "--json"]);
-      return "sent";
+      // Exit 0 means hc typed it. `started` is whether a turn began within hc's ~5 s wait: false when the program ate the
+      // line, null under a dialog that reports no status. `turn` is the turn when it typed (measured).
+      const r = await json(["send", t, text]);
+      if (!isObj(r) || typeof r.turn !== "number") return bad(`hc send reply ${JSON.stringify(r)}`);
+      return r.started === true ? "sent" : { unstarted: r.turn };
     } catch (e) {
       if (e instanceof HcError && e.kind === "blocked") return "blocked";
       // A terminal that is gone cannot take a message any more than a finished one.

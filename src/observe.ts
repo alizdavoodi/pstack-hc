@@ -53,9 +53,10 @@ export function observe(l: Launch, t: HcTerminal | null, f: ChildFiles, screenTa
   if (state === "error") return failed("error");
   const sent = f.delivered || (started.sent ?? t.firstSent);
   if (sent === null) return { s: "starting" };
-  const blocked = (at: "start" | "run"): ChildState => ({ s: "blocked", at, episode: `${at}-${t.turn}`, screen: screenTail, ask: permissionAsk(t) });
+  const blocked = (at: "start" | "run", episode = `${at}-${t.turn}`): ChildState => ({ s: "blocked", at, episode, screen: screenTail, ask: permissionAsk(t) });
   if (state === "blocked") return blocked(sent ? "run" : "start");
-  if (!sent && state === "idle") return { s: "undelivered" };
+  // A delivery that started no turn is never typed again into the same turn; a person looks, or the child moves on.
+  if (!sent && state === "idle") return f.unstarted.has(t.turn) ? blocked("start", `unstarted-${t.turn}`) : { s: "undelivered" };
   if (!sent) return blocked("start");
   // All four CLIs end a turn as `done` (measured), but an ended turn reported as `idle` still counts. A nudge is
   // answered only by a turn after it.

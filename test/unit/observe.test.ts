@@ -18,7 +18,7 @@ const launch: Launch = {
 };
 const files = (p: Partial<ChildFiles> = {}): ChildFiles => ({
   doneRounds: 0, collectedRounds: 0, lastVerdict: null, started: { terminal: "t9" as Terminal, sent: true, turn: 1 },
-  launchFailed: null, launching: false, delivered: false, nudgedTurn: null, surfaced: new Set(), respawnedAs: null, replaced: null, told: new Set(), ...p,
+  launchFailed: null, launching: false, delivered: false, unstarted: new Set(), nudgedTurn: null, surfaced: new Set(), respawnedAs: null, replaced: null, told: new Set(), ...p,
 });
 const term = (state: HcState | null, p: Partial<HcTerminal> = {}): HcTerminal => ({
   address: "t9" as Terminal, name: "c-1-t1", live: true, status: state && { state, msg: null, app: "codex", kind: null },
@@ -53,12 +53,16 @@ describe("observe, first match wins", () => {
     ["another kind of block asks nothing", term("blocked", { status: { state: "blocked", msg: "Trust this folder?", app: "omp", kind: "question" } }), files(),
       { s: "blocked", at: "run", episode: "run-1", screen: "", ask: null }],
     ["dialog gone, task never went in", term("idle", { turn: 0 }), files(unsent), { s: "undelivered" }],
+    ["a delivery that started no turn, at that turn", term("idle", { turn: 0 }), files({ ...unsent, unstarted: new Set([0]) }),
+      { s: "blocked", at: "start", episode: "unstarted-0", screen: "", ask: null }],
+    ["a delivery that started no turn, once the child's turn moved on", term("idle", { turn: 1 }), files({ ...unsent, unstarted: new Set([0]) }), { s: "undelivered" }],
     ["not sent and not idle", term("working", { turn: 0 }), files(unsent), { s: "blocked", at: "start", episode: "start-0", screen: "", ask: null }],
     ["a redelivered task counts as sent", term("working", { turn: 0 }), files({ ...unsent, delivered: true }), { s: "working" }],
     ["idle past the delivery turn", term("idle", { turn: 2 }), files(), { s: "stalled" }],
     ["done past the delivery turn", term("done", { turn: 2 }), files(), { s: "stalled" }],
     ["idle at the delivery turn", term("idle", { turn: 1 }), files(), { s: "working" }],
     ["idle at the nudge turn: the nudge is not answered yet", term("done", { turn: 3 }), files({ nudgedTurn: 3 }), { s: "working" }],
+    ["a nudge that started no turn is past at once", term("idle", { turn: 3 }), files({ nudgedTurn: -1 }), { s: "stalled" }],
     ["idle past the nudge turn", term("done", { turn: 4 }), files({ nudgedTurn: 3 }), { s: "stalled" }],
     ["working", term("working", { turn: 2 }), files(), { s: "working" }],
     ["no status yet", term(null), files(), { s: "working" }],

@@ -50,9 +50,9 @@ export type WaitFlags = { children: readonly string[]; any: boolean; timeoutS: n
 
 type Row = string[] | string;
 const mins = (ms: number) => `${Math.max(0, Math.floor(ms / 60_000))}m`;
-/** True only when the text went in. A refused or failed send leaves no marker, so the next pass tries again. */
-const landed = (t: Terminal, text: string) =>
-  hc.send(t, text).then((r) => r === "sent", (e: unknown) => { if (e instanceof HcError) return false; throw e; });
+/** A refused or failed send leaves no marker, so the next pass tries again. */
+const sendTo = (t: Terminal, text: string) =>
+  hc.send(t, text).catch((e: unknown) => { if (e instanceof HcError) return "failed" as const; throw e; });
 
 /** A delivery or nudge queued by a pass: `ok` is its pending item once started, `due` when it did not fit. */
 type Send = { ok: string; due: string; run: () => Promise<unknown> };
@@ -184,12 +184,20 @@ export async function pass(ctx: Ctx, targets: Set<ChildName>, explicit: Readonly
       case "deliver":
         // Sent before the marker: a crash between them repeats one harmless line instead of losing the brief.
         sends.push({ ok: `${name} working ${age}`, due: `${name} delivery due`,
-          run: async () => (await landed(t!.address, deliverText(l))) && writeMarker(dir, { m: "delivered" }) });
+          run: async () => {
+            const r = await sendTo(t!.address, deliverText(l));
+            if (r === "sent") await writeMarker(dir, { m: "delivered" });
+            if (typeof r === "object") await writeMarker(dir, { m: "unstarted", turn: r.unstarted });
+          } });
         break;
       case "nudge":
         // Sent before the marker, for the same reason as deliver; the marker records the turn it must outlast.
         sends.push({ ok: `${name} nudged`, due: `${name} nudge due`,
-          run: async () => (await landed(t!.address, NUDGE)) && writeMarker(dir, { m: "nudged", round: f.doneRounds + 1, turn: t!.turn }) });
+          run: async () => {
+            const r = await sendTo(t!.address, NUDGE);
+            // A nudge that started no turn still spends the round, and turn -1 lets the child's next pass collect it.
+            if (r === "sent" || typeof r === "object") await writeMarker(dir, { m: "nudged", round: f.doneRounds + 1, turn: r === "sent" ? t!.turn : -1 });
+          } });
         break;
       case "collect": {
         const by = s.s === "failed" ? f.respawnedAs : null;
@@ -390,8 +398,9 @@ export async function watch(main: Terminal, env: Env): Promise<Outcome> {
     // Awaited together so a throw in the sends still leaves `news` handled.
     await Promise.all([news, (async () => {
       await Promise.all(p.sends.map((x) => x.run()));
-      // The markers follow the send that landed, so a refused or failed send leaves the news for the next pass.
-      if (p.fresh.length && !held && await landed(main, text))
+      // The markers follow the send that was typed, so a refused or failed send leaves the news for the next pass.
+      const r = p.fresh.length && !held ? await sendTo(main, text) : null;
+      if (r === "sent" || typeof r === "object" && r !== null)
         for (const { dir, key } of p.fresh) await writeMarker(dir, { m: "told", key });
     })()]);
   }
