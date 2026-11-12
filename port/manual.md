@@ -178,6 +178,12 @@ The writer sees the spec, public declarations, examples, support and docs in a c
 
 This role refuses the environment, readonly, may-spawn and subagent-type flags. It has no worktree or persona and cannot spawn. Claude, codex and omp refuse this role because their read confinement is unmeasured. A fallback must pass the same check.
 
-Collect or wait records the ended turn and fresh report as done. Collection ends the writer even when retain was requested, copies its new tests to `<dir>/sealed/<dest>/`, and writes `<dir>/sealed.json` with the base, destination and SHA-256 of each file. The row adds `sealed=<dir>/sealed (<n> files)`. Changed inputs, symlinks, a changed manifest and new files outside `dest` are listed as ignored. The usual report path holds the writer's report. A later task always starts a fresh writer.
+Collect or wait records the ended turn and fresh report as a done round. It copies the tests under `dest` to `<dir>/sealed/<dest>/`, and writes `<dir>/sealed.json` with the base, destination and SHA-256 of each file. The row adds `sealed=<dir>/sealed (<n> files)`. Changed inputs, symlinks, a changed manifest and new files outside `dest` are listed as ignored. The usual report path holds the writer's report. The writer's terminal follows `--retain` or `--remove` like any child's.
 
-Phase 1 seals files without running them. Test discovery, typechecking, skeleton and real-code runs, receipts and the reverse barrier belong to the later test gate.
+pstack-hc never runs the tests. The main agent runs them with the project's own test command:
+
+1. Read the sealed tests. Copy them into the repo under `dest`, and commit them alone. Call that commit T.
+2. Run the project's test command at T. For a bug fix or a feature, the new tests must fail, and for the reason the spec states, not a typo or a missing import. Tests of existing code should pass.
+3. To ask for changes, run `hc send <writer> "<text>"`. Use only the spec, the declarations and the writer's own test code. Never send anything from running the tests against the real code, such as values, error text or stack traces. Never send internal names or the bug's cause. Only the main agent messages the writer, never a subagent. When the writer ends its turn with a fresh report, `collect` shows the next round and seals the capsule again. Commit the new seal as the new T.
+4. Read each test before you commit it. A test is the writer's code, and it runs with the main agent's permissions.
+5. After the implementation, run the tests again. Then run `git diff --exit-code T HEAD -- <sealed files>` to check that nobody changed them.
