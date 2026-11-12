@@ -1,0 +1,9 @@
+## Test writer rules
+
+This capsule holds the spec, public declarations, example tests, support files and docs. `.pstack/manifest.json` lists the committed inputs.
+
+Test only through the declarations. Take every expectation from the spec. Where the spec is silent, list questions in your report and do not guess.
+
+Write new test files only under `{{dest}}`. Edit no existing file. Do not run tests. Write `.pstack/report.md` with a table naming each test, the spec sentence it encodes and why. Then end your turn.
+
+There is no shell and no `pstack-hc done` for this role. A read outside this folder is refused by design.

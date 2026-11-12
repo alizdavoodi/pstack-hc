@@ -79,6 +79,8 @@ A contract line that starts with a tag is kept only when the tag holds, and the 
 | `[readonly]` | the child is readonly |
 | `[may-spawn]` | the child may spawn |
 | `[no-spawn]` | it may not |
+| `[blind]` | the child is a confined test writer |
+| `[not-blind]` | the child is not a confined test writer |
 
 ## Tests
 

@@ -97,6 +97,7 @@ export const childDir = (run: AbsPath, name: ChildName): AbsPath => join(run, na
 export const reportPath = (dir: AbsPath): AbsPath => join(dir, "report.md") as AbsPath;
 export const collectedPath = (dir: AbsPath, round: number): AbsPath => join(dir, `collected-${round}.json`) as AbsPath;
 const briefPath = (dir: AbsPath): AbsPath => join(dir, "brief.md") as AbsPath;
+const writerBriefPath = (l: Launch): AbsPath => l.blind ? join(l.blind.capsule, ".pstack", "brief.md") as AbsPath : briefPath(l.dir);
 
 const launchPath = (dir: AbsPath) => join(dir, "launch.json");
 
@@ -336,7 +337,7 @@ export async function treeChanged(l: Launch): Promise<boolean> {
 // Brief composition.
 
 const TASK_LINE = "## Task\n";
-const TAGS = ["persona-unloaded", "poteto-agent", "isolated", "shared", "readonly", "may-spawn", "no-spawn"] as const;
+const TAGS = ["persona-unloaded", "poteto-agent", "isolated", "shared", "readonly", "may-spawn", "no-spawn", "blind", "not-blind"] as const;
 
 export function seatText(s: ResolvedSeat): string {
   return s.model ? `${s.cli}:${s.model}${s.effort ? ` ${s.effort}` : ""}` : `${s.cli} (inherit-parent)`;
@@ -346,8 +347,9 @@ export function seatText(s: ResolvedSeat): string {
 export function composeBrief(contract: string, l: Launch, pstack: AbsPath, task: string): string {
   const holds: Record<(typeof TAGS)[number], boolean> = {
     "persona-unloaded": l.persona !== null && !PROFILES[l.seat.cli].carriesPersona, "poteto-agent": l.persona === "poteto-agent",
-    isolated: l.isolate !== null, shared: l.isolate === null,
+    isolated: l.isolate !== null, shared: l.isolate === null && !l.blind,
     readonly: l.readonly, "may-spawn": l.maySpawn, "no-spawn": !l.maySpawn,
+    blind: l.blind !== null, "not-blind": l.blind === null,
   };
   const values: Record<string, string> = {
     child: l.name, role: l.role, seat: seatText(l.seat), parent: l.parent, depth: String(l.depth), max_depth: String(MAX_DEPTH),
@@ -478,9 +480,8 @@ export function respawnLaunch(l: Launch, seat: ResolvedSeat, cfg: Config, run: A
 
 // Side effects.
 
-const firstMessage = (dir: AbsPath) => `Read ${briefPath(dir)} in full before anything else, and follow it.`;
 /** What wait sends when a start-up dialog swallowed the launch task. */
-export const deliverText = (l: Launch) => firstMessage(l.dir);
+export const deliverText = (l: Launch) => `Read ${writerBriefPath(l)} in full before anything else, and follow it.`;
 
 export type Started = { launch: Launch; started: ChildFiles["started"]; reason: string | null };
 
@@ -510,12 +511,18 @@ export async function spawn(launches: readonly Launch[], tasks: ReadonlyMap<Chil
         await excludePstack(l.isolate.common);
         await git(l.isolate.repo, ["worktree", "add", "-b", l.isolate.branch, l.cwd, l.isolate.base]);
       }
+      let task = tasks.get(l.name) ?? "";
       if (l.blind) {
         const inputs = JSON.parse(tasks.get(l.name)!) as CapsuleInputs;
         await writeJson(join(l.dir, "test-task.json"), inputs);
         await buildCapsule(l.blind.capsule, inputs);
+        const rules = await readFile(join(pstack, "..", "port", "test-writer.md"), "utf8");
+        const spec = inputs.files.find((f) => f.kind === "spec")!;
+        task = rules.replaceAll("{{dest}}", l.blind.dest) + `\nRead the spec at ${JSON.stringify(spec.path)}.\n`;
       }
-      await writeFile(briefPath(l.dir), composeBrief(contract, l, pstack, tasks.get(l.name) ?? ""));
+      const brief = composeBrief(contract, l, pstack, task);
+      await writeFile(briefPath(l.dir), brief);
+      if (l.blind) await writeFile(writerBriefPath(l), brief);
       await snapshot(l);
       prepared.push({ l, error: null });
     } catch (e) {
@@ -529,7 +536,7 @@ export async function spawn(launches: readonly Launch[], tasks: ReadonlyMap<Chil
       const r = await hc.launch({
         name: l.name, parent: l.parent, env: launchEnv(l), cwd: l.cwd, command: l.argv,
         labels: { "pstack.dir": l.dir, "pstack.role": l.role, "pstack.seat": seatText(l.seat), "pstack.depth": String(l.depth), "pstack.may-spawn": l.maySpawn ? "1" : "0" },
-        body: "Your brief is the file named below. Read it in full before anything else, and follow it.", task: briefPath(l.dir),
+        body: "Your brief is the file named below. Read it in full before anything else, and follow it.", task: writerBriefPath(l),
       });
       const started = { terminal: r.terminal, sent: r.sent, turn: r.turn };
       await writeJson(join(l.dir, "started.json"), started);

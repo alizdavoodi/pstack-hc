@@ -230,3 +230,12 @@ test("test writer implies a fresh confined capsule and refuses incompatible flag
   expect(retry.blind?.capsule).not.toBe(l.blind?.capsule);
   expect(retry.cwd).toBe(retry.blind!.capsule);
 });
+
+test("a blind contract names no repository, executable or pstack tree", () => {
+  const l = one({ role: "test writer" as RoleName, seats: [{ ...codex, cli: "pi" }],
+    blind: { base: "abc", dest: "test/unit" as import("../../src/test-task.ts").RelPath } });
+  const b = composeBrief(contract, l, "/nix/pstack" as AbsPath, "Read spec.md.\n");
+  expect(b).toContain("write .pstack/report.md, then end your turn");
+  expect(b).toContain("Work only inside this capsule");
+  expect(b).not.toMatch(/\/repo\b|\/nix|pstack-hc|hc send|\[[a-z-]+\]|\{\{/);
+});
