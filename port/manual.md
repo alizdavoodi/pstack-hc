@@ -146,3 +146,38 @@ Your brief's contract tells you where to work and where your report goes. To fin
 `pstack-hc setup` writes the config file when none exists. `pstack-hc doctor` checks the config, hc and installed skills, fails a seat that `spawn` would refuse under the config, and prints the resolved role table.
 
 Exit codes: 0 success, 1 refused (for example `done` without a report), 2 a usage error, 70 an internal failure.
+
+## Write tests from a spec
+
+```sh
+pstack-hc spawn "test writer" task.json
+```
+
+This role starts a confined pi writer. Configure a pi seat for `"test writer"` under `[roles]`. Provider extensions can be listed under `[blind]` as `pi_extensions = ["~/provider.ts"]`. Those files run as trusted code in pi's process. Doctor checks the writer's resolved seat and lists the extensions.
+
+The task file is a JSON object with this shape.
+
+```json
+{
+  "version": 1,
+  "base": "HEAD",
+  "spec": "spec.md",
+  "dest": "test/unit",
+  "context": {
+    "declarations": ["src/api.d.ts"],
+    "examples": ["test/unit/example.test.ts"],
+    "support": [],
+    "docs": []
+  }
+}
+```
+
+Commit the spec and context first. Spawn resolves `base` once and copies only the named blobs. Examples must contain one to three existing test files. Paths must stay inside the repository and cannot name symlinks, `.git`, reserved `.pstack` metadata, `__snapshots__`, `*.snap` or a `golden` segment. `dest` names the folder for new tests.
+
+The writer sees the spec, public declarations, examples, support and docs in a capsule with matching repo paths. It has file tools only and cannot read outside the capsule. The fixed brief requires expectations from the spec and questions where the spec is silent. It writes new tests under `dest`, writes `.pstack/report.md`, and ends its turn. It has no shell and does not run the done command.
+
+This role refuses the environment, readonly, may-spawn and subagent-type flags. It has no worktree or persona and cannot spawn. Claude, codex and omp refuse this role because their read confinement is unmeasured. A fallback must pass the same check.
+
+Collect or wait records the ended turn and fresh report as done. Collection ends the writer even when retain was requested, copies its new tests to `<dir>/sealed/<dest>/`, and writes `<dir>/sealed.json` with the base, destination and SHA-256 of each file. The row adds `sealed=<dir>/sealed (<n> files)`. Changed inputs, symlinks, a changed manifest and new files outside `dest` are listed as ignored. The usual report path holds the writer's report. A later task always starts a fresh writer.
+
+Phase 1 seals files without running them. Test discovery, typechecking, skeleton and real-code runs, receipts and the reverse barrier belong to the later test gate.

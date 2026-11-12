@@ -28,8 +28,10 @@
 | `port/patches.mjs` | `PATCHES`, `SETUP_SECTION` |
 | `port/manual.md` | the manual `pstack-hc --skill` prints, with the spawn block |
 | `port/contract.md` | the child's contract, filled per launch |
+| `port/test-writer.md`, `port/confine.ts` | the blind writer's rules and measured pi file-tool confinement |
 | `src/main.ts` | argv parsing, `COMMANDS`, printing, exit codes |
 | `src/config.ts` | `config.toml` parsing, `locate()` |
+| `src/test-task.ts` | the pure version 1 test-task parser and curated path types |
 | `src/roles.ts` | seat grammar, role kinds, `resolve()` |
 | `src/cli/` | one `CliProfile` per CLI; `index.ts` has `LaunchOptions` and `PROFILES` |
 | `src/hc.ts` | every `hc` call |
@@ -50,7 +52,7 @@
 | `{{roles}}` | the skill's role names, each in backticks, comma separated |
 | `{{fields}}` | the skill's spawn fields as flags, each in backticks, comma separated |
 
-`port/contract.md` is filled by `composeBrief` in `src/child.ts` for every launch, then the parent's brief is appended after its `## Task` line.
+`port/contract.md` is filled by `composeBrief` in `src/child.ts` for every launch. An ordinary child gets the parent's brief after `## Task`. A blind writer gets `port/test-writer.md` and its spec path there.
 
 | Placeholder | Value |
 | --- | --- |
@@ -75,7 +77,7 @@ A contract line that starts with a tag is kept only when the tag holds, and the 
 | `[persona-unloaded]` | a persona was given and the child's CLI cannot put its agent file in the system prompt (codex) |
 | `[poteto-agent]` | the persona is `poteto-agent` |
 | `[isolated]` | the child has its own worktree |
-| `[shared]` | it has none |
+| `[shared]` | it has no worktree and is not blind |
 | `[readonly]` | the child is readonly |
 | `[may-spawn]` | the child may spawn |
 | `[no-spawn]` | it may not |

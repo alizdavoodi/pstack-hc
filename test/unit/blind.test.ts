@@ -51,7 +51,7 @@ test("capsule copies exact committed blobs, excludes untracked files and refuses
     expect(manifest.files.map((f: { kind: string }) => f.kind)).toEqual(["spec", "declaration", "example"]);
     for (const f of manifest.files) expect(lstatSync(join(capsule, f.path)).isSymbolicLink()).toBe(false);
     for (const spec of ["link.md", "untracked.md", "test", "missing.md"])
-      expect(prepareCapsule(parseAbsPath(repo), parseTestTask(JSON.stringify({ ...task(), spec })))).rejects.toThrow();
-    expect(prepareCapsule(parseAbsPath(repo), parseTestTask(JSON.stringify({ ...task(), base: "absent" })))).rejects.toThrow();
+      await expect(prepareCapsule(parseAbsPath(repo), parseTestTask(JSON.stringify({ ...task(), spec })))).rejects.toThrow(spec === "link.md" ? "symlink" : "not a tracked blob");
+    await expect(prepareCapsule(parseAbsPath(repo), parseTestTask(JSON.stringify({ ...task(), base: "absent" })))).rejects.toThrow();
   } finally { rmSync(root, { recursive: true, force: true }); }
 });

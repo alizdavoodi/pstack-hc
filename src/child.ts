@@ -713,6 +713,7 @@ export async function spawnCommand(flags: SpawnFlags, env: Env, handoff?: SpawnH
   try {
     const role = parseRole(flags.role, port.rf);
     const kind = roleKind(role, port.rf);
+    if (role === "test writer" && flags.briefs.length !== 1) throw new Refused("test writer needs exactly one task.json file");
     if (kind === "chain") throw new Refused(`"${role}" is the fallback chain; wait uses it. Spawn the role the step names, or general`);
     const cwd = parseAbsPath(process.cwd());
     const briefs = flags.briefs.map((b) => parseAbsPath(resolvePath(cwd, b)));
@@ -726,7 +727,6 @@ export async function spawnCommand(flags: SpawnFlags, env: Env, handoff?: SpawnH
       : flags.unlike === "parent" || kind === "pool" ? familyOfParent(parent) : null;
     const seats = resolve(role, kind, { seat: flags.seat, unlike: flags.unlike !== null, effort: flags.effort }, port.cfg, parent, avoid);
     const repo = flags.environment === "cloud" || role === "test writer" ? await gitRepo(cwd) : null;
-    if (role === "test writer" && briefs.length !== 1) throw new Refused("test writer needs exactly one task.json file");
     if (role === "test writer" && !repo) throw new Refused("test writer needs a git repository");
     const blind = role === "test writer" && repo ? await prepareCapsule(repo.repo, parseTestTask(texts[0]!)) : null;
     const grants = { tree: port.pstack, templates: templateDir(env) };

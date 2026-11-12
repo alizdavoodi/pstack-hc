@@ -213,6 +213,13 @@ export async function doctor(env: Env): Promise<Outcome> {
       lines.push(...seatLines(cfg, clis, await catalogs(used), child));
       for (const ext of cfg.blind.piExtensions) lines.push({ level: existsSync(ext) ? "warn" : "FAIL", text: `blind provider extension (trusted code): ${ext}${existsSync(ext) ? "" : " is missing"}` });
       const parent: ParentSeat = self instanceof Error ? { cli: null, argv: [] } : { cli: cliOf(self), argv: self.argv };
+      try {
+        const writer = resolve(parseRole("test writer", rf), "single", { seat: null, unlike: false, effort: null }, cfg, parent, null)[0]!;
+        const why = PROFILES[writer.cli].refuse({ ...child, blind: { capsule: cwd } });
+        lines.push({ level: why ? "FAIL" : "ok", text: `test writer: ${writer.cli}${why ? `: spawn refuses it: ${why}` : " carries blind launches"}` });
+      } catch (e) {
+        lines.push({ level: "FAIL", text: `test writer: ${(e as Error).message}` });
+      }
       table = [`roles (budget ${cfg.budget}, inherit-parent as ${parent.cli ?? "no calling CLI"}):`, ...roleTable(rf, cfg, parent)];
     } catch (e) {
       lines.push(...(e as Error).message.split("\n").map((t): Line => ({ level: "FAIL", text: `config: ${t}` })));

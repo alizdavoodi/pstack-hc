@@ -1,6 +1,6 @@
 import { beforeAll, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { childDir, parseChildName, readLaunch, runDir, sealBlind, spawnCommand } from "../../src/child.ts";
 import { hc } from "../../src/hc.ts";
@@ -86,12 +86,15 @@ test("a changed input and a forged manifest are ignored while new tests are seal
   writeFileSync(join(dir, "capsule/spec.md"), "forged spec");
   writeFileSync(join(dir, "capsule/.pstack/manifest.json"), '{"files":[]}');
   writeFileSync(join(dir, "capsule/outside.ts"), "outside dest");
+  symlinkSync(taskPath, join(dir, "capsule/test/unit/link.test.ts"));
   const out = await collectCommand([name], process.env);
   expect(out.text).toContain("ignored: spec.md (changed input)");
   expect(out.text).toContain(".pstack/manifest.json (changed or deleted manifest)");
   expect(out.text).toContain("outside.ts");
   expect(existsSync(join(dir, "sealed/spec.md"))).toBe(false);
   expect(existsSync(join(dir, "sealed/outside.ts"))).toBe(false);
+  expect(out.text).toContain("test/unit/link.test.ts");
+  expect(existsSync(join(dir, "sealed/test/unit/link.test.ts"))).toBe(false);
   expect(JSON.parse(readFileSync(join(dir, "sealed.json"), "utf8")).files).toHaveLength(1);
 }, 60_000);
 
@@ -103,4 +106,28 @@ test("an ended writer without a report gets only the blind nudge", async () => {
   expect(core().log(terminal.address)).not.toContain("then run pstack-hc done");
   expect(out.text).toContain("failed stalled");
   expect(await hc.get(terminal.address)).toBeNull();
+}, 60_000);
+
+test("a retry rebuilds a new capsule from the pinned blobs", async () => {
+  core().fake("pi", { m: "error", msg: "529 Overloaded" });
+  const retryName = parseChildName(`retry-1r1-${core().parent}`);
+  const retryDir = childDir(runDir(process.env, await hc.self()), retryName);
+  core().fakeIn(retryDir, { m: "blind" });
+  const { name, dir } = await launch("retry");
+  writeFileSync(join(dir, "capsule/spec.md"), "old attempt changed its spec");
+  const out = await wait({ children: [name], any: false, timeoutS: 40 }, process.env);
+  expect(out.text).toContain(`respawned as ${retryName}`);
+  expect(out.text).toContain(`sealed=${retryDir}/sealed (1 files)`);
+  expect(readFileSync(join(retryDir, "capsule/spec.md"), "utf8")).toBe("Returns the sum.\n");
+  expect(await hc.get(retryName)).toBeNull();
+}, 60_000);
+
+test("an account failure skips unconfined fallback seats", async () => {
+  core().config(CONFIG.replace('fallback = ["codex:gpt-6.1-sol high"]', 'fallback = ["claude:haiku low"]') + '\n"test writer" = "pi:openai-codex/gpt-6.1-sol high"\n');
+  core().fake("pi", { m: "error", msg: "401 Unauthorized" });
+  const { name } = await launch("account");
+  const out = await wait({ children: [name], any: false, timeoutS: 30 }, process.env);
+  expect(out.text).toContain("failed account");
+  expect(out.text).toContain("skipped claude:haiku low: cannot carry a blind test writer");
+  expect(out.text).not.toContain("respawned as");
 }, 60_000);

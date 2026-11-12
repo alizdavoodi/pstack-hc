@@ -239,3 +239,25 @@ test("a blind contract names no repository, executable or pstack tree", () => {
   expect(b).toContain("Work only inside this capsule");
   expect(b).not.toMatch(/\/repo\b|\/nix|pstack-hc|hc send|\[[a-z-]+\]|\{\{/);
 });
+
+test("a blind report cannot complete a working turn or the delivery turn", async () => {
+  const { completeBlind } = await import("../../src/child.ts");
+  const { mkdirSync } = await import("node:fs");
+  const root = mkdtempSync(join(tmpdir(), "blind-completion-")) as AbsPath;
+  const l = one({ run: root, role: "test writer" as RoleName, seats: [{ ...codex, cli: "pi" }],
+    blind: { base: "abc", dest: "test/unit" as import("../../src/test-task.ts").RelPath } });
+  try {
+    mkdirSync(join(l.cwd, ".pstack"), { recursive: true });
+    writeFileSync(join(l.dir, "launch.json"), JSON.stringify(l));
+    writeFileSync(join(l.dir, "started.json"), JSON.stringify({ terminal: "t2", sent: true, turn: 0 }));
+    writeFileSync(join(l.cwd, ".pstack/report.md"), "answer");
+    const f = await readChildFiles(l.dir);
+    const working = { ...self(), status: { state: "working", app: "pi", kind: null, msg: null }, turn: 1 } satisfies HcTerminal;
+    expect((await completeBlind(l, working, f)).doneRounds).toBe(0);
+    const ended = { ...working, status: { ...working.status, state: "done" } } satisfies HcTerminal;
+    expect((await completeBlind(l, { ...ended, turn: 0 }, f)).doneRounds).toBe(0);
+    const results = await Promise.all([completeBlind(l, ended, f), completeBlind(l, ended, f)]);
+    expect(results.map((x) => x.doneRounds)).toEqual([1, 1]);
+    expect((await readChildFiles(l.dir)).doneRounds).toBe(1);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
