@@ -261,3 +261,29 @@ test("a blind report cannot complete a working turn or the delivery turn", async
     expect((await readChildFiles(l.dir)).doneRounds).toBe(1);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
+
+test("a later blind round needs a report written after the last collected round", async () => {
+  const { completeBlind } = await import("../../src/child.ts");
+  const { mkdirSync } = await import("node:fs");
+  const root = mkdtempSync(join(tmpdir(), "blind-rounds-")) as AbsPath;
+  const l = one({ run: root, role: "test writer" as RoleName, seats: [{ ...codex, cli: "pi" }],
+    blind: { base: "abc", dest: "test/unit" as import("../../src/test-task.ts").RelPath } });
+  try {
+    mkdirSync(join(l.cwd, ".pstack"), { recursive: true });
+    writeFileSync(join(l.dir, "launch.json"), JSON.stringify(l));
+    writeFileSync(join(l.dir, "started.json"), JSON.stringify({ terminal: "t2", sent: true, turn: 0 }));
+    writeFileSync(join(l.dir, "done-1.json"), JSON.stringify({ round: 1, verdict: "DONE", ms: 0 }));
+    writeFileSync(join(l.dir, "collected-1.json"), "{}");
+    const report = join(l.cwd, ".pstack/report.md");
+    writeFileSync(report, "answer");
+    const at = (path: string, s: number) => utimesSync(path, s, s);
+    at(join(l.dir, "done-1.json"), 1000); at(join(l.dir, "collected-1.json"), 2000);
+    const ended = { ...self(), status: { state: "idle", app: "pi", kind: null, msg: null }, turn: 2 } satisfies HcTerminal;
+    at(report, 1500);
+    expect((await completeBlind(l, ended, await readChildFiles(l.dir))).doneRounds).toBe(1);
+    // The same text written again after the collected marker is a new round.
+    at(report, 2500);
+    const next = await completeBlind(l, ended, await readChildFiles(l.dir));
+    expect([next.doneRounds, next.collectedRounds]).toEqual([2, 1]);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});

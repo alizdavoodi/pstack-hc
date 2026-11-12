@@ -54,8 +54,8 @@ try {
   const sealed = JSON.parse(readFileSync(join(dir, "sealed.json"), "utf8"));
   console.log(JSON.stringify(sealed, null, 2));
   if (!sealed.files.length) throw new Error("writer sealed no tests");
-  if (await hc.get(name)) throw new Error("writer terminal still exists");
-  console.log("PASS: live blind writer sealed, terminal gone");
+  if (!(await hc.get(name))?.live) throw new Error("writer terminal was not retained");
+  console.log("PASS: live blind writer sealed, terminal retained");
 } finally {
   process.chdir(cwd);
   core.stop();

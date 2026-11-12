@@ -38,16 +38,17 @@ async function launch(stem: string) {
   return { name, dir, terminal };
 }
 
-const ended = async (name: string) => {
+/** Waits for a turn after `after` to end. */
+const ended = async (name: string, after = 0) => {
   for (let i = 0; i < 120; i++) {
     const t = await hc.get(parseChildName(name));
-    if (t && t.turn > 0 && ["idle", "done"].includes(t.status?.state ?? "")) return;
+    if (t && t.turn > after && ["idle", "done"].includes(t.status?.state ?? "")) return;
     await Bun.sleep(100);
   }
   throw new Error("fake writer did not end its turn");
 };
 
-test("collect records an ended blind writer, seals its files, and ends it even under retain", async () => {
+test("collect records an ended blind writer, seals its files, and retains it", async () => {
   core().fake("pi", { m: "blind" });
   const { name, dir, terminal } = await launch("seal");
   await ended(name);
@@ -66,8 +67,8 @@ test("collect records an ended blind writer, seals its files, and ends it even u
   const out = await collectCommand([name], process.env);
   expect(out.text).toContain("done DONE");
   expect(out.text).toContain(`sealed=${dir}/sealed (1 files)`);
-  expect(out.text).toContain("ended");
-  expect(await hc.get(terminal.address)).toBeNull();
+  expect(out.text).toContain("retained");
+  expect((await hc.get(terminal.address))?.live).toBe(true);
   const bytes = readFileSync(join(dir, "sealed/test/unit/add.test.ts"));
   const sealed = JSON.parse(readFileSync(join(dir, "sealed.json"), "utf8"));
   expect(sealed).toMatchObject({ dest: "test/unit", files: [{ path: "test/unit/add.test.ts", sha256: createHash("sha256").update(bytes).digest("hex") }] });
@@ -77,6 +78,32 @@ test("collect records an ended blind writer, seals its files, and ends it even u
   await sealBlind(await readLaunch(dir));
   expect(readFileSync(join(dir, "sealed.json"), "utf8")).toBe(before);
   expect((await collectCommand([], process.env)).text).toContain("nothing pending");
+}, 60_000);
+
+test("each turn that ends with a fresh report is a new round, found by a bare collect", async () => {
+  // Turn 1 writes add, turn 2 adds sub, turn 3 deletes add. Every turn rewrites the report.
+  core().fake("pi", { m: "run", sh: `u="$PSTACK_CAPSULE/test/unit"; mkdir -p "$u"
+if [ ! -e "$u/add.test.ts" ]; then echo add > "$u/add.test.ts"
+elif [ ! -e "$u/sub.test.ts" ]; then echo sub > "$u/sub.test.ts"
+else rm "$u/add.test.ts"; fi
+printf "| Test | Spec sentence |\\n" > "$PSTACK_CAPSULE/.pstack/report.md"` });
+  const { name, dir, terminal } = await launch("rounds");
+  await ended(name);
+  const round = async (text: string) => {
+    const turn = (await hc.get(terminal.address))!.turn;
+    expect(await hc.send(terminal.address, text)).toBe("sent");
+    await ended(name, turn);
+    return (await collectCommand([], process.env)).text;
+  };
+  const first = await collectCommand([name], process.env);
+  expect(first.text).toContain(`sealed=${dir}/sealed (1 files)`);
+  expect(first.text).toContain("retained");
+  const second = await round("Add a test for subtraction.");
+  expect(second).toContain("round 2");
+  expect(second).toContain(`sealed=${dir}/sealed (2 files)`);
+  expect(JSON.parse(readFileSync(join(dir, "sealed.json"), "utf8")).files.map((f: { path: string }) => f.path))
+    .toEqual(["test/unit/add.test.ts", "test/unit/sub.test.ts"]);
+  expect(existsSync(join(dir, "collected-2.json"))).toBe(true);
 }, 60_000);
 
 test("a changed input and a forged manifest are ignored while new tests are sealed", async () => {
@@ -105,7 +132,6 @@ test("an ended writer without a report gets only the blind nudge", async () => {
   expect(core().log(terminal.address)).toContain("message: Write .pstack/report.md, then end your turn.");
   expect(core().log(terminal.address)).not.toContain("then run pstack-hc done");
   expect(out.text).toContain("failed stalled");
-  expect(await hc.get(terminal.address)).toBeNull();
 }, 60_000);
 
 test("a retry rebuilds a new capsule from the pinned blobs", async () => {
@@ -119,7 +145,6 @@ test("a retry rebuilds a new capsule from the pinned blobs", async () => {
   expect(out.text).toContain(`respawned as ${retryName}`);
   expect(out.text).toContain(`sealed=${retryDir}/sealed (1 files)`);
   expect(readFileSync(join(retryDir, "capsule/spec.md"), "utf8")).toBe("Returns the sum.\n");
-  expect(await hc.get(retryName)).toBeNull();
 }, 60_000);
 
 test("an account failure skips unconfined fallback seats", async () => {

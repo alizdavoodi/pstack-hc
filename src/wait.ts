@@ -80,12 +80,11 @@ async function untried(l: Launch, chain: readonly ResolvedSeat[], run: AbsPath, 
 async function collect(rows: Row[], l: Launch, f: ChildFiles, s: ChildState, t: HcTerminal | null, tail: string, end: string | null,
   next: boolean, skipped: readonly string[] = []): Promise<void> {
   const round = collectRound(s, f);
-  // Freeze a blind writer before copying its files. A crash leaves the done marker for the next collection.
-  if (t && l.blind) await hc.end(t.address);
+  // A done round means the writer's turn ended, and it does nothing until a message, so its capsule holds still while sealed.
   const sealed = l.blind && s.s === "done" ? await sealBlind(l) : null;
   // A replaced attempt is ended whatever the lifecycle, so it never works beside its replacement.
   if (t && (l.lifecycle === "remove" || f.respawnedAs)) await hc.end(t.address);
-  const kept = l.blind ? "ended" : l.lifecycle === "remove" && t ? "removed" : t?.live ? "retained" : "ended";
+  const kept = l.lifecycle === "remove" && t ? "removed" : t?.live ? "retained" : "ended";
   const age = mins(await ageMs(l.dir));
   const r = round > 1 ? [`round ${round}`] : [];
   if (s.s === "done") rows.push([l.name, `done ${s.verdict}`, ...r, age, `report=${s.report}`, kept,
@@ -138,7 +137,8 @@ export async function pass(ctx: Ctx, targets: Set<ChildName>, explicit: Readonly
     const before = await readChildFiles(dir);
     // A collected round is not pending. A named one is watched for its next round, never nudged (decision 2).
     const settled = before.collectedRounds > 0 && before.collectedRounds >= before.doneRounds;
-    if (settled && !explicit.has(name)) { targets.delete(name); continue; }
+    // A blind writer's next round exists only once completeBlind records it, so a settled writer is looked at once more.
+    if (settled && !explicit.has(name) && !l.blind) { targets.delete(name); continue; }
     // A launch cut short before started.json still has its terminal under the child's name, which is unique.
     const found = await hc.get(before.started?.terminal ?? name);
     // Read again after the terminal: a child writes done-<n>.json before its turn ends, so a turn end seen here always
@@ -147,6 +147,7 @@ export async function pass(ctx: Ctx, targets: Set<ChildName>, explicit: Readonly
     // Addresses are reused after a core restart, so only this agent's own child by name counts.
     const t = found && found.name === name && found.parent === self.address ? found : null;
     f = await completeBlind(l, t, f);
+    if (settled && !explicit.has(name) && f.doneRounds <= f.collectedRounds) { targets.delete(name); continue; }
     // `hc get` and `hc read` mark a child's ended turn as seen, and `hc wait --children any` wakes only for unseen news
     // (measured). A read after a get that said working could swallow a turn that ended between them, so the screen is
     // read only for a child the pass will act on. The state never depends on the tail, only its evidence does.

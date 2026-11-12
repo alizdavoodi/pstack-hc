@@ -245,9 +245,10 @@ const lastReportMarker = async (dir: AbsPath, f: ChildFiles) => {
   return Math.max(await mtime(`done-${f.doneRounds}.json`), await mtime(`collected-${f.collectedRounds}.json`));
 };
 
-/** Both hands can publish the same round. No extra completion state or second collection path. */
+/** Both hands can publish the same round. No extra completion state or second collection path. A later round needs a
+ *  report written after the last round's marker, so a turn that leaves the report alone is no round. */
 export async function completeBlind(l: Launch, t: HcTerminal | null, f: ChildFiles): Promise<ChildFiles> {
-  if (!l.blind || f.doneRounds > f.collectedRounds || f.collectedRounds > 0 || observe(l, t, f, "", reportPath(l.dir)).s !== "stalled") return f;
+  if (!l.blind || f.doneRounds > f.collectedRounds || observe(l, t, f, "", reportPath(l.dir)).s !== "stalled") return f;
   const meta = join(l.blind.capsule, ".pstack");
   if (!(await lstat(meta)).isDirectory()) return f;
   const report = join(meta, "report.md");
