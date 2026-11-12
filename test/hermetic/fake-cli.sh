@@ -6,6 +6,7 @@
 #   ok        end each turn
 #   nostatus  never report status
 #   dialog    stay blocked at start until a line arrives, then idle without starting a turn
+#   hush      show a dialog without reporting any status until a line arrives, as codex's trust prompt does, then as ok
 #   dialog2   as dialog, then block again inside the first turn until another line arrives
 #   ask       block inside the first turn as a permission prompt asking for the argument, until a line arrives
 #   exit      exit with the code in the argument (default 1) on the first message
@@ -34,6 +35,9 @@ echo "fake $cli up as ${HC_TERMINAL_ID:-none}, mode $mode"
 [ "$mode" = die ] && { printf '%s\n' "$arg"; exit 1; }
 if [ "$mode" = dialog ] || [ "$mode" = dialog2 ]; then
   st blocked; echo "Do you trust this folder? (press enter)"; IFS= read -r _; note "dialog answered"
+fi
+if [ "$mode" = hush ]; then
+  echo "Trust this folder? (press enter)"; IFS= read -r _; note "dialog answered"; mode=ok
 fi
 st idle
 while IFS= read -r line; do

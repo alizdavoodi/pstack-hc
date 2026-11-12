@@ -22,7 +22,9 @@ export type HcTerminal = {
   parent: Terminal | null;
   labels: Readonly<Record<string, string>>;
   argv: readonly string[]; // ["sh", "-c", "<launch line>"] for a template launch
-  firstSent: boolean; // false only while hc keeps `first_message: {sent: false}`; null both in flight and once sent (measured)
+  // false when hc gave up on the template's first message. null while hc still holds it: hc shows no first_message both in
+  // flight and once sent (measured), and only an unsent one leaves turn 0 with no status past idle.
+  firstSent: boolean | null;
   created: number; // created_ms: keys the main agent's run dir, since addresses are reused after a core restart
 };
 
@@ -72,10 +74,15 @@ export function parseHcTerminal(json: unknown): HcTerminal {
     parent: parent === null ? null : parseTerminal(parent),
     labels,
     argv,
-    firstSent: !(isObj(json.first_message) && json.first_message.sent === false),
+    firstSent: isObj(json.first_message) && json.first_message.sent === false ? false
+      : json.first_message == null && json.turn === 0 && (status === null || status.state === "idle") ? null : true,
     created: typeof json.created_ms === "number" ? json.created_ms : 0,
   };
 }
+
+/** How long a launch waits on hc's readiness wait, which runs up to 60 s and cannot be shortened (measured). Real CLIs took
+ *  3 to 8 s to their first message; past this the launch still completes in the core, and `spawn` returns within 10 s. */
+export const LAUNCH_WAIT_S = 7;
 
 /** POSIX shell quoting for the `sh -c` line hc builds from a template's `command`. */
 function shq(a: string): string {
@@ -150,9 +157,11 @@ export const hc = {
   },
 
   /** `parent` is the Launch's recorded parent, so a respawn started from the watcher's terminal is still the main agent's
-   *  child and ends with it. Without it hc uses the caller. --no-notify: the watcher is the one voice about children. */
+   *  child and ends with it. Without it hc uses the caller. --no-notify: the watcher is the one voice about children.
+   *  `sent` is null when `hc run` was still waiting for readiness after LAUNCH_WAIT_S: its client is dropped, and the core goes on
+   *  to send the first message or record why not on the terminal (measured), which observe() reads from `hc get`. */
   async launch(o: { name: ChildName; parent?: Terminal; env: Readonly<Record<string, string>>; cwd: AbsPath; labels: Record<string, string>; command: readonly string[]; body: string; task: string }):
-    Promise<{ terminal: Terminal; sent: boolean; turn: number; reason: string | null }> {
+    Promise<{ terminal: Terminal; sent: boolean | null; turn: number; reason: string | null }> {
     // hc takes the rest of the `command:` line verbatim, so the whole launch must stay on one line.
     envWords(o.env);
     const line = [...Object.entries(o.env).map(([k, v]) => `${k}=${shq(v)}`), ...o.command.map(shq)].join(" ");
@@ -164,7 +173,16 @@ export const hc = {
     writeFileSync(file, `---\nname: ${tpl}\ndescription: pstack-hc single-use launch\ncommand: ${line}\n---\n${o.body}\n`);
     try {
       const args = ["run", "--bg", "--no-notify", "--name", o.name, "--cwd", o.cwd, ...(o.parent ? ["--parent", o.parent] : []), ...labelArgs(o.labels)];
-      const r = await json([...args, tpl, o.task]);
+      const stop = AbortSignal.timeout(LAUNCH_WAIT_S * 1000);
+      let r: unknown;
+      try {
+        r = await json([...args, tpl, o.task], stop);
+      } catch (e) {
+        if (!stop.aborted) throw e;
+        const t = await hc.get(o.name);
+        if (!t) throw new Error(`hc run made no terminal within ${LAUNCH_WAIT_S} s`);
+        return { terminal: t.address, sent: null, turn: 0, reason: null };
+      }
       if (!isObj(r)) bad("run result");
       const fm = isObj(r.first_message) ? r.first_message : bad("first_message");
       return {
@@ -174,7 +192,7 @@ export const hc = {
         reason: str(fm.reason),
       };
     } finally {
-      // Safe once `hc run` has returned: hc has read the template by then (measured).
+      // Safe once `hc run` has returned or its terminal exists: hc has read the template by then (measured).
       unlinkSync(file);
     }
   },

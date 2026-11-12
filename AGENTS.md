@@ -9,6 +9,7 @@
 - A launch flag is measured before it is encoded. Run the real CLI, or its sandbox tool for codex, and record the result in `DESIGN.md`. When a combination cannot be measured or does not work, the profile's `refuse` names it and `plan` refuses it with one line. During the build, help text alone produced a readonly codex launch line that, once measured, could not have written the child's report.
 - A translated Cursor term goes in `port/terms.mjs` (`PORT_TERMS`, `ROWS`). A spawn field goes in `FIELDS` there and as a flag in the `COMMANDS` table of `src/main.ts`.
 - A patch to upstream text goes in `port/patches.mjs` as an exact find and replace. Gate G7 fails when the text moves, which is the point.
+- A step that asks in prose for a worktree per child gets a patch that names `--environment cloud` there, keeping upstream's fallback. G5 fails until it does.
 - A `pstack-hc` flag or command goes in `COMMANDS` in `src/main.ts` and in `port/manual.md`. Gate G11 fails when the two disagree. `test/unit/scaffold.test.ts` also checks the Commands table in `DESIGN.md`.
 - Port-owned prose lives only in `port/`.
 - Only `src/hc.ts` executes `hc`. Only `src/child.ts` runs git and names a file in a state dir. Only `src/main.ts` prints or sets an exit code.

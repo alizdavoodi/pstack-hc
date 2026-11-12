@@ -1,5 +1,5 @@
 import {
-  ageMs, blockedRows, childDir, claim, collectedPath, deliverText, doneMarkers, fallbackChain, isDirty, LAUNCH_S, listChildren, loadPort, parentSeat,
+  ageMs, blockedRows, childDir, claim, collectedPath, deliverText, doneMarkers, fallbackChain, isDirty, listChildren, loadPort, parentSeat,
   parseChildName, quote, readChildFiles, readLaunch, readTask, refusal, reportPath, respawnLaunch, runDir, seatText, spawn, table, treeChanged,
   writeCollected, writeMarker, writeReplaced,
 } from "./child.ts";
@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { locate } from "./config.ts";
 import type { ChildFiles, ChildName, Grants, Launch } from "./child.ts";
 import type { AbsPath, Config, Env, Outcome } from "./config.ts";
-import { hc, HcError, templateDir } from "./hc.ts";
+import { hc, HcError, LAUNCH_WAIT_S, templateDir } from "./hc.ts";
 import type { HcTerminal, Terminal } from "./hc.ts";
 import { collectRound, HAND, newsKey, NUDGE, nextAction, observe } from "./observe.ts";
 import type { ChildState, Hand } from "./observe.ts";
@@ -204,7 +204,7 @@ export async function pass(ctx: Ctx, targets: Set<ChildName>, explicit: Readonly
         break;
       }
       case "respawn": {
-        if (!fits(LAUNCH_S)) { pending.push(`${name} respawn due`); break; }
+        if (!fits(LAUNCH_WAIT_S)) { pending.push(`${name} respawn due`); break; }
         const next = respawnLaunch(l, a.seat, port.cfg, run, grants);
         const row = `respawned as ${next.name} on ${seatText(a.seat)} (${a.why})`;
         const won = await claim(run, next);

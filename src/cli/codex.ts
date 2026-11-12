@@ -34,13 +34,12 @@ export const codex: CliProfile = {
       ...(o.readonly ? ["-s", "workspace-write", "-C", o.dir]
         : o.approvals === "full" ? ["-s", "danger-full-access"]
         : ["-s", "workspace-write", "-c", `sandbox_workspace_write.writable_roots=${JSON.stringify(roots)}`,
-          // Measured: a workspace-write sandbox reaches hc only with network access, which only a spawning child needs.
-          ...(o.maySpawn ? ["-c", "sandbox_workspace_write.network_access=true"] : [])]),
+          // Measured: hc and the gpg signing agent are sockets, and a workspace-write sandbox reaches a socket only with
+          // network access on, so a spawning child and an isolated child in a signing repository get it.
+          ...(o.maySpawn || o.git?.signs ? ["-c", "sandbox_workspace_write.network_access=true"] : [])]),
     ];
   },
-  refuse: (o) => o.git?.signs && o.approvals !== "full" && !o.readonly
-    ? "this repository signs its commits (commit.gpgsign) and codex's sandbox cannot reach the signing agent (measured), so the child could not commit"
-    : null,
+  refuse: () => null,
   parse(argv) {
     const configs = argv.flatMap((w, i) => (w === "-c" || w === "--config") && argv[i + 1] ? [argv[i + 1]!] : w.startsWith("--config=") ? [w.slice(9)] : []);
     const fromConfig = (key: string) => configs.findLast((c) => c.startsWith(`${key}=`))?.slice(key.length + 1).replace(/^"(.*)"$/, "$1") ?? null;

@@ -50,6 +50,37 @@ export const PATCHES = {
       find: "pstack is built for Cursor, and it also installs in Claude Code with `/plugin marketplace add cursor/plugins`, then `/plugin install pstack@cursor-plugins`. There, each command takes a `pstack:` prefix, such as `/pstack:poteto-mode`. The [Claude Code adapter](../../docs/harness/claude-code.md) maps the Cursor names, and a step that needs a Cursor-only feature, such as Bugbot or Automations, is skipped with a one-line note.\n\n",
       replace: "",
     },
+    {
+      find: "| Give each agent its own worktree, or run them as cloud agents, which each get their own machine. |",
+      replace: "| Give each agent its own worktree: spawn them with `--environment cloud`. |",
+    },
+  ],
+  // These steps ask for a worktree per child in prose, with no Cursor field name, so nothing would put `--environment` in
+  // their Fields line. Naming the flag at the step does both, since the generator counts a flag the text names (G5).
+  "skills/arena/SKILL.md": [
+    {
+      find: "4. Give each candidate its own output location (a git worktree where possible, otherwise `/tmp/arena-<slug>/candidate-<n>/`), per the **separate-before-serializing-shared-state** principle skill.",
+      replace: "4. Give each candidate its own output location, per the **separate-before-serializing-shared-state** principle skill. Where possible that is a git worktree: spawn the candidates with `--environment cloud`, and each works in its own worktree. Otherwise use `/tmp/arena-<slug>/candidate-<n>/`. When `spawn` refuses `--environment cloud` for one seat, spawn each other seat with it through `--seat`, and that seat without it, writing to its `/tmp` folder.",
+    },
+  ],
+  "skills/interrogate/SKILL.md": [
+    {
+      // A pstack-hc worktree is a fresh `git worktree add` at HEAD or the base branch, so uncommitted work reaches it only through the brief.
+      find: "Copy the scope's uncommitted changes into each worktree.",
+      replace: "Spawn the adversaries with `--environment cloud`, so each gets its own worktree. That worktree starts at `HEAD`, or at the `--cloud-base-branch` you pass, without the scope's uncommitted changes, so from the repository root write `git diff HEAD --binary` to a file beside the briefs, append `git diff --no-index --binary /dev/null <file>` for each untracked file the scope adds, and have each brief tell its adversary to `git apply` that file first.",
+    },
+  ],
+  "skills/architect/SKILL.md": [
+    {
+      find: "Pass `references/runner-prompt.md` as each runner's prompt.",
+      replace: "Pass `references/runner-prompt.md` as each runner's prompt. Spawn the runners with `--environment cloud`, which gives each the isolated working directory that prompt names, or use arena step 4's fallback when `spawn` refuses it.",
+    },
+  ],
+  "skills/figure-it-out/SKILL.md": [
+    {
+      find: "give each worker its own worktree or branch",
+      replace: "give each worker its own worktree and branch, which `--environment cloud` on `pstack-hc spawn` makes",
+    },
   ],
 };
 

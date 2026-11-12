@@ -135,6 +135,29 @@ test("no ping goes to a working main agent, and exactly one once it is done", as
   expect(m.pings()).toBe(1);
 }, 120_000);
 
+test("a child that never reports ready leaves spawn in seconds, then is pinged once as blocked at start and gets its brief", async () => {
+  const m = await startMain();
+  const began = Date.now();
+  const { kid, out } = await spawnMain(m, "hush", { m: "hush" });
+  const took = Date.now() - began;
+  console.log(`spawn of a never-ready child: ${took} ms`);
+  expect(took, "spawn returns before hc's 60 s readiness wait ends").toBeLessThan(10_000);
+  expect((await watchers(m)).length, "the watcher is live when spawn returns").toBe(1);
+  const t = (await hc.get(parseChildName(kid)))!.address;
+  expect(out.text.split("\n")).toEqual([`${kid}  ${t}  claude:opus xhigh  starting`, SPAWN_NEXT]);
+
+  await until(() => m.pings() > 0, "the ping once hc gives up on the first message", 90);
+  const seen = await collect(m);
+  expect(seen.text).toContain(`${kid}  blocked at start`);
+  expect(seen.text).toContain(`  next: a person must answer its dialog. Tell the user, or run \`herdr-app do agent.focus --terminal ${t}\`. The brief is delivered once it is answered.`);
+  expect((await collect(m)).text, "reported once").not.toContain("next: a person");
+
+  expect(hcCli(["keys", t, "enter"]).code, "the test answers the dialog as a person would").toBe(0);
+  await until(() => core().log(t).includes("message: Read "), "the watcher to deliver the brief");
+  expect(m.pings(), "one ping for the dialog").toBe(1);
+  expect(core().log(t).split("message: Read ").length - 1, "the brief went in exactly once").toBe(1);
+}, 150_000);
+
 let replaced: { m: Main; name: string; next: string } | null = null;
 
 test("with nobody waiting, a stalled child is nudged and a failed one is respawned as the main agent's child", async () => {

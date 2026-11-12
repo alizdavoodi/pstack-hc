@@ -6,7 +6,7 @@ import { PROFILES } from "./cli/index.ts";
 import type { CliProfile, LaunchOptions } from "./cli/index.ts";
 import { lifecycleFor, loadConfig, locate, parseAbsPath } from "./config.ts";
 import type { AbsPath, Config, Env, Lifecycle, Outcome } from "./config.ts";
-import { hc, templateDir } from "./hc.ts";
+import { hc, LAUNCH_WAIT_S, templateDir } from "./hc.ts";
 import type { HcTerminal, Terminal } from "./hc.ts";
 import { lastLine, permissionAsk, VERDICTS } from "./observe.ts";
 import type { ChildState, Verdict } from "./observe.ts";
@@ -30,9 +30,10 @@ export type Launch = {
 /** One read of a child's state dir. child.ts owns the layout; no other module names a file in it. */
 export type ChildFiles = {
   doneRounds: number; collectedRounds: number; lastVerdict: Verdict | null;
-  started: { terminal: Terminal; sent: boolean; turn: number } | null; // the `hc run` result, stored at spawn
+  // The `hc run` result, stored at spawn. `sent` null: spawn stopped waiting and hc's own record carries the outcome.
+  started: { terminal: Terminal; sent: boolean | null; turn: number } | null;
   launchFailed: string | null; // why spawn could not prepare or launch it
-  launching: boolean; // no started record or failure yet, and the launch is young enough to still be running
+  launching: boolean; // no started record or failure yet, and spawn is young enough to still be launching it
   delivered: boolean;
   nudgedTurn: number | null; // the child's turn when this round's nudge landed, or null when none has
   surfaced: ReadonlySet<string>; // blocked episodes already shown to the parent, as observe() keys them
@@ -95,10 +96,8 @@ const briefPath = (dir: AbsPath): AbsPath => join(dir, "brief.md") as AbsPath;
 
 const launchPath = (dir: AbsPath) => join(dir, "launch.json");
 
-/** hc gives a template launch up to 60 s to become ready, and `--timeout` does not shorten that (measured). */
-export const LAUNCH_S = 60;
-/** A launch with no record this long after its clock was last reset is dead: one preparation step plus hc's worst case. */
-const IN_FLIGHT_MS = (LAUNCH_S + 30) * 1000;
+/** A launch with no record this long after its clock was last reset is dead: one preparation step plus spawn's wait on hc. */
+const IN_FLIGHT_MS = (LAUNCH_WAIT_S + 30) * 1000;
 
 /** Children of this run, in spawn order. */
 export async function listChildren(run: AbsPath): Promise<readonly ChildName[]> {
@@ -603,8 +602,9 @@ export async function spawnCommand(flags: SpawnFlags, env: Env, handoff?: SpawnH
     if (e instanceof Error && !(e instanceof TypeError)) return { code: 1, text: `pstack-hc spawn: refused: ${e.message}` };
     throw e;
   }
+  // The watcher starts first, so a launch spawn stops waiting on is already watched when the caller reads the rows.
+  const h = handoff ? await handoff(self, port.bin) : null;
   const results = await spawn(planned.map((x) => x.launch), tasks, port.contract, port.pstack);
-  const h = handoff && results.some((r) => r.started) ? await handoff(self, port.bin) : null;
   const rows: (string[] | string)[] = [];
   let ok = true;
   for (const r of results) {
@@ -612,6 +612,8 @@ export async function spawnCommand(flags: SpawnFlags, env: Env, handoff?: SpawnH
     const seat = seatText(l.seat) + (l.seat.via === "pool-pick" || l.seat.via === "unlike" ? ` (${l.seat.via})` : "");
     const where = l.isolate ? [`cwd=${l.cwd}`] : [];
     if (!r.started) { ok = false; rows.push([l.name, "-", seat, ...where, `failed to launch: ${r.reason ?? "unknown"}`]); continue; }
+    // hc still waits for it to become ready. The watcher or `wait` reports a dialog it finds, as for any blocked child.
+    if (r.started.sent === null) { rows.push([l.name, r.started.terminal, seat, ...where, "starting"]); continue; }
     const t = r.started.sent ? null : await hc.get(r.started.terminal);
     if (!r.started.sent && !t?.live) {
       // A process that exited before taking its brief has no dialog to answer. Its last screen line is its error.
@@ -630,5 +632,5 @@ export async function spawnCommand(flags: SpawnFlags, env: Env, handoff?: SpawnH
       rows.push(...blockedRows([l.name, r.started.terminal, seat, ...where], r.started.terminal, "start", h?.ping, l.seat.cli, permissionAsk(t)));
     } else rows.push([l.name, r.started.terminal, seat, ...where, "started"]);
   }
-  return { code: ok ? 0 : 1, text: table(h ? [...rows, h.next] : rows) };
+  return { code: ok ? 0 : 1, text: table(h && results.some((r) => r.started) ? [...rows, h.next] : rows) };
 }

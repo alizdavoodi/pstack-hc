@@ -52,8 +52,7 @@ test("plan refuses before any side effect", () => {
   expect(refusal({ flags: flags({ name: "-x" }) })).toBe(`--name -x: a value cannot start with "-"`);
   expect(refusal({ flags: flags({ environment: "cloud" }), gitReadonly: true })).toContain("which your sandbox keeps read-only");
   const signed = { repo: "/repo" as AbsPath, common: "/repo/.git" as AbsPath, signs: true };
-  expect(refusal({ seats: [codex], flags: flags({ environment: "cloud" }), repo: signed })).toContain("codex:gpt-6.1-sol high: this repository signs its commits");
-  expect(refusal({ seats: [claude], flags: flags({ environment: "cloud" }), repo: signed }), "claude has no sandbox in the way").toBeNull();
+  expect(refusal({ seats: [codex], flags: flags({ environment: "cloud" }), repo: signed }), "codex reaches the signing agent with network access on").toBeNull();
   expect(refusal({ seats: [{ ...claude, cli: "omp", model: "a/m", effort: "low" }] }), "an omp child asks before shell commands instead").toBeNull();
 });
 

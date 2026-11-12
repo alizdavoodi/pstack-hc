@@ -7,7 +7,7 @@ export const VERDICTS = ["DONE", "PASS", "ISSUES", "BLOCKED"] as const;
 export type Verdict = (typeof VERDICTS)[number];
 export type FailureClass = "account" | "transient" | "unknown";
 export type ChildState =
-  | { s: "starting" } // its launch is still in flight
+  | { s: "starting" } // spawn is still launching it, or hc still holds its first message after spawn stopped waiting
   | { s: "working" } | { s: "done"; verdict: Verdict; report: AbsPath }
   // Someone must answer its dialog. Never forced. One surface per episode. `ask` is what a permission prompt wants to run.
   | { s: "blocked"; at: "start" | "run"; episode: string; screen: string; ask: string | null }
@@ -41,8 +41,8 @@ export const NUDGE = "Write report.md, then run pstack-hc done.";
 export function observe(l: Launch, t: HcTerminal | null, f: ChildFiles, screenTail: string, report: AbsPath): ChildState {
   if (f.doneRounds > f.collectedRounds) return { s: "done", verdict: f.lastVerdict ?? "DONE", report };
   if (!f.started && f.launching) return { s: "starting" };
-  // A launch cut short after `hc run` made its terminal: hc's record stands in. A turn means the first message went in.
-  const started = f.started ?? (t && { sent: t.firstSent || t.turn > 0, turn: 0 });
+  // A launch cut short after `hc run` made its terminal: hc's record stands in, as it does once spawn stopped waiting.
+  const started = f.started ?? (t && { sent: null, turn: 0 });
   if (!started) return { s: "failed", where: "launch", cls: "unknown", evidence: f.launchFailed ?? "no terminal and no started record" };
   const failed = (where: "exit" | "error"): ChildState => {
     const msg = t?.status?.msg ?? null;
@@ -51,7 +51,8 @@ export function observe(l: Launch, t: HcTerminal | null, f: ChildFiles, screenTa
   if (!t || !t.live) return failed("exit");
   const state = t.status?.state ?? null;
   if (state === "error") return failed("error");
-  const sent = started.sent || f.delivered;
+  const sent = f.delivered || (started.sent ?? t.firstSent);
+  if (sent === null) return { s: "starting" };
   const blocked = (at: "start" | "run"): ChildState => ({ s: "blocked", at, episode: `${at}-${t.turn}`, screen: screenTail, ask: permissionAsk(t) });
   if (state === "blocked") return blocked(sent ? "run" : "start");
   if (!sent && state === "idle") return { s: "undelivered" };

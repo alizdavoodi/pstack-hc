@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { COMMANDS } from "../../src/main.ts";
@@ -49,6 +49,13 @@ function run(plant?: Plant) {
     mkdirSync(dirname(join(dir, "up", path)), { recursive: true });
     writeFileSync(join(dir, "up", path), body);
   }
+  // Every patch needs its find text upstream exactly once, so a skill the fixture lacks gets a stub that holds it.
+  for (const [path, patches] of Object.entries(PATCHES as Record<string, { find: string }[]>)) {
+    const file = join(dir, "up/pstack", path);
+    const have = existsSync(file) ? readFileSync(file, "utf8") : `---\nname: ${path.split("/")[1]}\n---\n\n# Stub\n`;
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, have + patches.filter((p) => !have.includes(p.find)).map((p) => `\n${p.find}\n`).join(""));
+  }
   cpSync(join(ROOT, "port"), join(dir, "port"), { recursive: true });
   const adapter = UPSTREAM["pstack/docs/harness/claude-code.md"]!;
   writeFileSync(join(dir, "port/acks.json"), JSON.stringify({ "docs/harness/claude-code.md": createHash("sha256").update(adapter).digest("hex") }));
@@ -67,12 +74,14 @@ describe("generate.mjs", () => {
     expect(r.code, r.stdout).toBe(0);
     expect(r.stdout).toContain("adapter pointers removed 1, dangling 0, residue 0, roles 5");
     expect(readFileSync(join(r.out, "skills/poteto-help/SKILL.md"), "utf8"), "pointer paragraph removed with its blank line")
-      .toEndWith("Before.\n\nAfter.\n");
+      .toContain("Before.\n\nAfter.\n");
     const how = readFileSync(join(r.out, "skills/how/SKILL.md"), "utf8");
     expect(how, "block follows the H1 with only how's role and field").toMatch(/# How\n\n\*\*Subagents here go through/);
     expect(how).toContain("In this skill: `how explorer`.");
     expect(how).toContain("same names: `--readonly`.");
     expect(how, "the block quotes the watcher's PING").toContain(`arrives as your next input: \`\` ${PING} \`\` It comes from pstack-hc`);
+    expect(how.replace(/\s+/g, " "), "the block keeps a retained child running until the user asks")
+      .toContain("Leave it running, and end one only when the user asks");
     expect(how, "escaping link is absolute").toContain(`](${join(r.out, "skills/arena/SKILL.md")})`);
     const roles = JSON.parse(readFileSync(join(r.out, "roles.json"), "utf8"));
     expect(roles.roles.map((r: { name: string; kind: string }) => `${r.name}=${r.kind}`)).toEqual([
@@ -85,6 +94,7 @@ describe("generate.mjs", () => {
     ["G3 acks", { file: "pstack/docs/harness/claude-code.md", edit: (s) => s + "| `resume` | z |\n" }],
     ["G4 coverage", { port: "terms.mjs", edit: (s) => s.replace(/^\s*"`AskQuestion`": .*$/m, "") }],
     ["G5 spawn census", { file: "pstack/skills/how/SKILL.md", edit: (s) => s.replace("`how explorer` line", "`how wanderer` line") }],
+    ["G5 spawn census", { file: "pstack/skills/how/SKILL.md", edit: (s) => s + "\nGive each explorer its own worktree.\n" }],
     ["G6 roles", { file: "pstack/skills/setup-pstack/SKILL.md", edit: (s) => s.replace("how explorer:", "general:") }],
     ["G7 patches", { file: "pstack/skills/poteto-mode/scripts/worktree-audit.sh", edit: (s) => s.replace("$HOME/.cursor", "$HOME/.cursr") }],
     ["G8 structure", { file: "pstack/skills/arena/SKILL.md", edit: (s) => s.replace("name: arena", "name: arena2") }],
@@ -102,6 +112,12 @@ describe("generate.mjs", () => {
       expect(r.stdout).toMatch(new RegExp(`^FAIL ${gate}: .* … `, "m"));
     });
   }
+
+  test("a worktree asked for in prose passes once the step names --environment, which then joins the Fields line", () => {
+    const r = run({ file: "pstack/skills/how/SKILL.md", edit: (s) => s + "\nGive each explorer its own worktree with `--environment cloud`.\n" });
+    expect(r.code, r.stdout).toBe(0);
+    expect(readFileSync(join(r.out, "skills/how/SKILL.md"), "utf8")).toContain("same names: `--readonly`, `--environment`.");
+  });
 
   test("G11 passes on the real manual and fails on a flag it lacks", () => {
     const manual = readFileSync(join(ROOT, "port/manual.md"), "utf8");

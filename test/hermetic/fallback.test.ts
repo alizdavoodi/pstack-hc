@@ -1,7 +1,8 @@
-import { beforeAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { spawnCommand } from "../../src/child.ts";
+import { PROFILES, type CliProfile } from "../../src/cli/index.ts";
 import { wait } from "../../src/wait.ts";
 import { FINISH, spawnFlags, useCore, writeBrief } from "./harness.ts";
 
@@ -12,13 +13,18 @@ general = "pi:google/gemini-3-pro high"
 fallback = [${fallback}]
 `);
 const CODEX = `"codex:gpt-6.1-sol high"`;
-const REFUSED = "codex:gpt-6.1-sol high: this repository signs its commits";
+const REFUSED = "codex:gpt-6.1-sol high: stub refusal";
+
+// No CLI refuses an isolated child any more, so the skip path is proven with a stub refusal.
+const saved = PROFILES.codex.refuse;
+afterAll(() => { (PROFILES.codex as { refuse: CliProfile["refuse"] }).refuse = saved; });
 
 let repo = "";
 beforeAll(() => {
-  repo = join(core().root, "signing-repo");
+  (PROFILES.codex as { refuse: CliProfile["refuse"] }).refuse = (o) => (o.git ? "stub refusal" : null);
+  repo = join(core().root, "repo");
   mkdirSync(repo);
-  for (const a of [["init", "-q", "-b", "main"], ["config", "commit.gpgsign", "true"],
+  for (const a of [["init", "-q", "-b", "main"],
     ["-c", "user.email=t@t", "-c", "user.name=t", "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", "base"]])
     expect(Bun.spawnSync(["git", ...a], { cwd: repo }).exitCode).toBe(0);
   process.chdir(repo);

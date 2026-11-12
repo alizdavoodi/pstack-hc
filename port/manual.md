@@ -22,8 +22,9 @@
   have nothing else to do, end your turn again.
 - A running child. `hc send <child> "<text>"` talks to it, and the same message tells you when it has answered.
   `hc interrupt <child>` stops its turn. `hc read --lines 40 <child>` looks without disturbing it. `herdr-app do
-  agent.focus --terminal <address>` shows it to the user. End a retained child with `hc kill <child>` then
-  `hc rm <child>`.
+  agent.focus --terminal <address>` shows it to the user. A child `collect` reports as `retained` stays on
+  purpose, so the user can read it or talk to it. Leave it running, and end one only when the user asks, with
+  `hc kill <child>` then `hc rm <child>`.
 - Retries, the model fallback, redelivery and cleanup happen without you. When `collect` prints `blocked` or
   `failed`, do what its `next:` line says. If hc tells you `pstack-watch-…` exited, run `pstack-hc collect`.
   Manual: `pstack-hc --skill`.
@@ -119,7 +120,7 @@ These stay plain `hc` commands.
 - `hc interrupt <child>` stops its current turn.
 - `hc read --lines 40 <child>` shows its screen without disturbing it.
 - `herdr-app do agent.focus --terminal <address>` shows it to the user.
-- `hc kill <child>` then `hc rm <child>` ends a retained child.
+- `hc kill <child>` then `hc rm <child>` ends a retained child. Do it only when the user asks. A retained child stays so the user can read it or talk to it.
 
 Never answer a `blocked` dialog for a child unless its `next:` line gives the `hc keys` command, and never force a send.
 

@@ -302,7 +302,7 @@ test("a respawn that cannot start is reported on the original's row with a next 
   }
 }, 90_000);
 
-test("a wait past 50 s leaves respawns due, and a wait with a short timeout launches them together", async () => {
+test("a wait too near its cap for a launch leaves respawns due, and a wait with a short timeout launches them together", async () => {
   core().fake("claude", { m: "error", msg: "529 Overloaded" });
   const kids: string[] = [];
   for (const n of ["b1", "b2", "b3"]) kids.push(await spawnOne("general", n));
@@ -310,8 +310,8 @@ test("a wait past 50 s leaves respawns due, and a wait with a short timeout laun
   const self = hc.self;
   hc.launch = async (o) => (await Bun.sleep(6_000), launch(o));
   try {
-    // The wait reads the clock as it begins and again for each launch, so its own start-up seems to take 55 s.
-    hc.self = async () => (setSystemTime(new Date(Date.now() + 55_000)), self());
+    // The wait reads the clock as it begins and again for each launch, so its own start-up seems to take 105 s.
+    hc.self = async () => (setSystemTime(new Date(Date.now() + 105_000)), self());
     let started = Date.now();
     const late = await waitFor(kids, 5).finally(() => { setSystemTime(); hc.self = self; });
     expect(Date.now() - started, "a launch that would end past 110 s is not started").toBeLessThan(5_000);

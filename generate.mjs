@@ -15,6 +15,8 @@ const SKILL_NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 // A skill can say "spawn a subagent" without any Cursor spawn name, and it still needs the block.
 const SPAWN_WORDS = /\bspawn|\bsubagents?\b/i;
 const ROLE_MENTION = /`([^`\n]+)` line\b/g;
+// A step can ask for a worktree per child in plain words, with no Cursor field name to detect, so G5 reads the words too.
+const WORKTREE_ASK = /\b(?:its|their|your) own (?:git )?(?:worktree|output location)|\beach (?:git )?worktree|\bacross worktrees|\bisolated working director/i;
 const RESIDUE = /Cursor|\.cursor|cursor-/;
 const BLOCK_START = "<!-- spawn-block:start -->";
 const BLOCK_END = "<!-- spawn-block:end -->";
@@ -207,7 +209,11 @@ export async function build(src, out, portDir) {
     for (const f of fieldsHere) {
       if (!(f in port.FIELDS)) problems.push(`G5 spawn census: ${skill} uses the spawn field \`${f}\`, which has no FIELDS entry … add it to FIELDS in port/terms.mjs and as a spawn flag in src/main.ts`);
     }
-    const flags = [...new Set(fieldsHere.map((f) => port.FIELDS[f]).filter(Boolean))];
+    // A port patch names the flag itself, so a flag written in the text counts as its field.
+    const named = Object.values(port.FIELDS).filter((flag) => flag && body.includes(`\`${flag}`));
+    const flags = [...new Set([...fieldsHere.map((f) => port.FIELDS[f]), ...named].filter(Boolean))];
+    const ask = spawns && !flags.includes("--environment") && body.match(WORKTREE_ASK)?.[0];
+    if (ask) problems.push(`G5 spawn census: ${skill} asks for a worktree per child ("${ask}") and its fields lack --environment … name \`--environment cloud\` at that step with an exact patch in port/patches.mjs`);
     const rows = [...used].filter((k) => k in port.ROWS).map((k) => `- ${fill(port.ROWS[k])}`);
     const parts = [
       ...(spawns ? [block.replace("{{roles}}", ticks(roleHere)).replace("{{fields}}", ticks(flags))] : []),

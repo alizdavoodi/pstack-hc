@@ -10,6 +10,7 @@ const cwd = "/repo" as AbsPath;
 const tree = "/nix/tree/pstack" as AbsPath;
 const templates = "/cfg/herdr-core/templates" as AbsPath;
 const git = { common: "/repo/.git" as AbsPath, gitdir: "/repo/.git/worktrees/c1" as AbsPath, signs: false };
+const signed = { ...git, signs: true };
 const o = (p: Partial<LaunchOptions>): LaunchOptions => ({ approvals: "auto", readonly: false, maySpawn: false, dir, cwd, tree, templates: null, git: null, persona: null, ...p });
 const seat = (cli: ResolvedSeat["cli"], model: string | null, effort: ResolvedSeat["effort"]): ResolvedSeat =>
   ({ cli, model, effort, family: PROFILES[cli].family(model), via: "role" });
@@ -32,10 +33,15 @@ describe("golden launch argv", () => {
       "-c", `sandbox_workspace_write.writable_roots=["/state/c1","/cfg/herdr-core/templates"]`, "-c", "sandbox_workspace_write.network_access=true"]],
     ["auto isolated", o({ git }), [...head, "-s", "workspace-write",
       "-c", `sandbox_workspace_write.writable_roots=["/state/c1","/repo/.git/worktrees/c1","/repo/.git/objects","/repo/.git/refs","/repo/.git/logs"]`]],
+    ["auto isolated signing", o({ git: signed }), [...head, "-s", "workspace-write",
+      "-c", `sandbox_workspace_write.writable_roots=["/state/c1","/repo/.git/worktrees/c1","/repo/.git/objects","/repo/.git/refs","/repo/.git/logs"]`, "-c", "sandbox_workspace_write.network_access=true"]],
+    ["auto isolated signing may-spawn", o({ git: signed, maySpawn: true }), [...head, "-s", "workspace-write",
+      "-c", `sandbox_workspace_write.writable_roots=["/state/c1","/repo/.git/worktrees/c1","/repo/.git/objects","/repo/.git/refs","/repo/.git/logs"]`, "-c", "sandbox_workspace_write.network_access=true"]],
     ["full", o({ approvals: "full" }), [...head, "-s", "danger-full-access"]],
     ["full may-spawn", o({ approvals: "full", maySpawn: true, templates }), [...head, "-s", "danger-full-access"]],
     ["auto readonly", o({ readonly: true }), [...head, "-s", "workspace-write", "-C", dir]],
     ["full readonly", o({ approvals: "full", readonly: true }), [...head, "-s", "workspace-write", "-C", dir]],
+    ["auto readonly signing", o({ readonly: true, git: signed }), [...head, "-s", "workspace-write", "-C", dir]],
   ])("codex %s", (_, opts, argv) => expect(PROFILES.codex.launch(codex, opts)).toEqual(argv));
 
   const pi = seat("pi", "openai-codex/gpt-6.1-sol", "high");
@@ -56,14 +62,6 @@ describe("golden launch argv", () => {
     ["full readonly", o({ approvals: "full", readonly: true }), ["omp", "--model=anthropic/claude-opus-5-5", "--thinking=xhigh", "--approval-mode=yolo", ro]],
     ["cwd is home", o({ cwd: homedir() as AbsPath }), ["omp", "--model=anthropic/claude-opus-5-5", "--thinking=xhigh", "--approval-mode=write", all, "--allow-home"]],
   ])("omp %s", (_, opts, argv) => expect(PROFILES.omp.launch(omp, opts)).toEqual(argv));
-
-  test("codex refuses an isolated child in a repository that signs its commits, unless approvals are full", () => {
-    const signed = o({ git: { ...git, signs: true } });
-    expect(PROFILES.codex.refuse(signed)).toContain("commit.gpgsign");
-    expect(PROFILES.codex.refuse({ ...signed, approvals: "full" })).toBeNull();
-    expect(PROFILES.codex.refuse(o({ git }))).toBeNull();
-    for (const cli of ["claude", "pi", "omp"] as const) expect(PROFILES[cli].refuse(signed)).toBeNull();
-  });
 
   test("omp never refuses; only omp knows the keys that answer its permission prompt", () => {
     for (const p of [o({}), o({ readonly: true }), o({ approvals: "full" }), o({ approvals: "full", readonly: true })]) expect(PROFILES.omp.refuse(p)).toBeNull();

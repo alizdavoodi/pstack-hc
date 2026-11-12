@@ -10,6 +10,7 @@ export type FakeScript =
   | { m: "ok" }                    // report status, end each turn
   | { m: "nostatus" }              // never report status: hc run waits its 60 s and reports sent: false
   | { m: "dialog" }                // blocked at start until a line arrives
+  | { m: "hush" }                  // a dialog with no status until a line arrives: hc run waits its 60 s
   | { m: "dialog2" }               // blocked at start, then again inside its first turn
   | { m: "ask"; msg: string }      // blocked inside its first turn by a permission prompt asking for `msg`
   | { m: "exit"; code: number }    // exit with `code` on the first message

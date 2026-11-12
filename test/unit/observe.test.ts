@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { ChildFiles, ChildName, Launch } from "../../src/child.ts";
 import type { AbsPath } from "../../src/config.ts";
 import type { HcState, HcTerminal, Terminal } from "../../src/hc.ts";
+import { parseHcTerminal } from "../../src/hc.ts";
 import { classify, newsKey, nextAction, observe } from "../../src/observe.ts";
 import type { ChildState } from "../../src/observe.ts";
 import type { ResolvedSeat, RoleName } from "../../src/roles.ts";
@@ -24,6 +25,7 @@ const term = (state: HcState | null, p: Partial<HcTerminal> = {}): HcTerminal =>
   turn: 1, parent: "t1" as Terminal, labels: {}, argv: [], firstSent: true, created: 1, ...p,
 });
 const unsent = { started: { terminal: "t9" as Terminal, sent: false, turn: 0 } };
+const left = { started: { terminal: "t9" as Terminal, sent: null, turn: 0 } };
 
 describe("observe, first match wins", () => {
   test.each<[string, HcTerminal | null, ChildFiles, ChildState]>([
@@ -37,6 +39,10 @@ describe("observe, first match wins", () => {
     ["a launch cut short after hc run, still working", term("working", { turn: 0 }), files({ started: null }), { s: "working" }],
     ["a launch cut short whose first message never went in", term("idle", { turn: 0, firstSent: false }), files({ started: null }), { s: "undelivered" }],
     ["a failed launch whose terminal exists anyway is that terminal", term("working", { turn: 0 }), files({ started: null, launchFailed: "x" }), { s: "working" }],
+    ["spawn stopped waiting while hc still holds the first message", term("idle", { turn: 0, firstSent: null }), files(left), { s: "starting" }],
+    ["spawn stopped waiting and hc gave up on a silent dialog", term(null, { turn: 0, firstSent: false }), files(left), { s: "blocked", at: "start", episode: "start-0", screen: "", ask: null }],
+    ["spawn stopped waiting and hc sent the first message", term("working"), files(left), { s: "working" }],
+    ["spawn stopped waiting and the first turn ended", term("done"), files(left), { s: "stalled" }],
     ["terminal gone", null, files(), { s: "failed", where: "exit", cls: "unknown", evidence: "terminal gone" }],
     ["process finished", term("idle", { live: false }), files(), { s: "failed", where: "exit", cls: "unknown", evidence: "exited" }],
     ["status error", term("error"), files(), { s: "failed", where: "error", cls: "unknown", evidence: "exited" }],
@@ -125,4 +131,13 @@ describe("newsKey, one piece of news per key", () => {
     ["a replaced attempt", { a: "collect" }, failed, files({ respawnedAs: "c-1r1-t1" as ChildName }), null],
     ["a nudge is no news", { a: "nudge" }, { s: "stalled" }, files(), null],
   ])("%s", (_, a, s, f, want) => expect(newsKey(a, s, f)).toBe(want));
+});
+
+test("hc's record says whether it still holds a template's first message", () => {
+  const first = (j: Record<string, unknown>) => parseHcTerminal({ address: "t9", turn: 0, state: "live", ...j }).firstSent;
+  expect(first({}), "no first_message and no turn: in flight").toBeNull();
+  expect(first({ status: { state: "idle" } }), "ready, still being typed").toBeNull();
+  expect(first({ first_message: { sent: false, reason: "never ready" } })).toBe(false);
+  expect(first({ turn: 1, status: { state: "done" } }), "a turn means it went in").toBe(true);
+  expect(first({ status: { state: "working" } })).toBe(true);
 });

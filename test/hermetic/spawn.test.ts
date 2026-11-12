@@ -45,8 +45,11 @@ test("a panel role starts one child per seat, and two brief files start two chil
   const seats = await Promise.all(names(panel.text).map(async (n) => (await hc.get(parseChildName(n)))?.labels["pstack.seat"]));
   expect(seats).toEqual(["claude:opus xhigh", "codex:gpt-6.1-sol xhigh"]);
 
+  const began = Date.now();
   const two = await spawnCommand(spawnFlags("general", [writeBrief(core().root, "one"), writeBrief(core().root, "two")], { name: "pair" }), process.env);
+  console.log(`spawn of two ready children: ${Date.now() - began} ms`);
   expect(two.code, two.text).toBe(0);
+  expect(two.text.split("\n").map((l) => l.split(/\s+/).at(-1)), "both started, neither left to the watcher").toEqual(["started", "started"]);
   const kids = names(two.text);
   expect(kids).toEqual([`pair-1-${core().parent}`, `pair-2-${core().parent}`]);
   const tasks = await Promise.all(kids.map(async (n) => readFileSync(join(childDir(await run(), parseChildName(n)), "brief.md"), "utf8").trimEnd().split("\n").at(-1)));
