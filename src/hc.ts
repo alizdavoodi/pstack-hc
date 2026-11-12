@@ -16,7 +16,8 @@ export type HcTerminal = {
   address: Terminal;
   name: string;
   live: boolean; // hc `state` is "live"; false once the process finished
-  status: { state: HcState; msg: string | null; app: string | null } | null; // null until the program reports
+  // null until the program reports. `kind` names what a block waits for: omp reports "permission" for its shell prompt (measured).
+  status: { state: HcState; msg: string | null; app: string | null; kind: string | null } | null;
   turn: number;
   parent: Terminal | null;
   labels: Readonly<Record<string, string>>;
@@ -56,7 +57,7 @@ export function parseHcTerminal(json: unknown): HcTerminal {
   let status: HcTerminal["status"] = null;
   if (st != null) {
     if (!isObj(st) || !STATES.includes(String(st.state))) bad(`status ${JSON.stringify(st)}`);
-    status = { state: st.state as HcState, msg: str(st.msg), app: str(st.app) };
+    status = { state: st.state as HcState, msg: str(st.msg), app: str(st.app), kind: str(st.kind) };
   }
   const labels: Record<string, string> = {};
   if (isObj(json.labels)) for (const [k, v] of Object.entries(json.labels)) if (typeof v === "string") labels[k] = v;

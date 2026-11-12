@@ -3,12 +3,12 @@ import { appendFile, copyFile, link, mkdir, mkdtemp, readdir, readFile, rename, 
 import { basename, dirname, isAbsolute, join, resolve as resolvePath } from "node:path";
 import { insideSandbox } from "./cli/codex.ts";
 import { PROFILES } from "./cli/index.ts";
-import type { LaunchOptions } from "./cli/index.ts";
+import type { CliProfile, LaunchOptions } from "./cli/index.ts";
 import { lifecycleFor, loadConfig, locate, parseAbsPath } from "./config.ts";
 import type { AbsPath, Config, Env, Lifecycle, Outcome } from "./config.ts";
 import { hc, templateDir } from "./hc.ts";
 import type { HcTerminal, Terminal } from "./hc.ts";
-import { lastLine, VERDICTS } from "./observe.ts";
+import { lastLine, permissionAsk, VERDICTS } from "./observe.ts";
 import type { ChildState, Verdict } from "./observe.ts";
 import { launchWords, parseRole, parseRolesFile, resolve, roleKind } from "./roles.ts";
 import type { CliName, EffortFlag, ParentSeat, ResolvedSeat, RoleName, RolesFile } from "./roles.ts";
@@ -531,9 +531,22 @@ export function fallbackChain(cfg: Config, rf: RolesFile, parent: ParentSeat): r
   }
 }
 
-/** `watched`: a watcher delivers the brief and pings again, so the caller has nothing to run once the dialog is answered. */
-export const nextBlocked = (t: Terminal, at: "start" | "run", watched = false) =>
-  `  next: a person must answer its dialog. Tell the user, or run \`herdr-app do agent.focus --terminal ${t}\`. ${watched ? (at === "start" ? "The brief is delivered once it is answered" : "The next message comes when it has news") : `Then \`pstack-hc wait\` ${at === "start" ? "delivers the brief" : "picks it up again"}`}.`;
+/** One line on a string, cut to fit a row. */
+export const quote = (s: string) => JSON.stringify(s.length > 160 ? s.slice(0, 157) + "..." : s);
+
+/** `watched`: a watcher delivers the brief and pings again, so the caller has nothing to run once the dialog is answered.
+ *  `approve`: the child's CLI keys, given only for a permission prompt. */
+export const nextBlocked = (t: Terminal, at: "start" | "run", watched = false, approve: CliProfile["approve"] = undefined) => {
+  const then = watched ? (at === "start" ? "The brief is delivered once it is answered" : "The next message comes when it has news")
+    : `Then \`pstack-hc wait\` ${at === "start" ? "delivers the brief" : "picks it up again"}`;
+  return approve
+    ? `  next: approve it with \`hc keys ${t} ${approve.once.join(" ")}\` if the child's task calls for that command, or \`hc keys ${t} ${approve.session.join(" ")}\` to allow its shell for the rest of its session. Tell the user instead if it does not. ${then}.`
+    : `  next: a person must answer its dialog. Tell the user, or run \`herdr-app do agent.focus --terminal ${t}\`. ${then}.`;
+};
+
+/** A blocked child's row, `cells` then what a permission prompt asks, and its `next:` line. */
+export const blockedRows = (cells: readonly string[], t: Terminal, at: "start" | "run", watched: boolean | undefined, cli: CliName, ask: string | null): [string[], string] =>
+  [[...cells, `blocked at ${at}`, ...(ask === null ? [] : [`asks ${quote(ask)}`])], nextBlocked(t, at, watched, ask === null ? undefined : PROFILES[cli].approve)];
 
 /** Rows padded into their first `padded` columns; a plain string row (a `next:` line) is left alone. */
 export function table(rows: readonly (readonly string[] | string)[], padded = Infinity): string {
@@ -614,7 +627,7 @@ export async function spawnCommand(flags: SpawnFlags, env: Env, handoff?: SpawnH
         await writeMarker(l.dir, { m: "surfaced", episode });
         await writeMarker(l.dir, { m: "told", key: episode });
       }
-      rows.push([l.name, r.started.terminal, seat, ...where, "blocked at start"], nextBlocked(r.started.terminal, "start", h?.ping));
+      rows.push(...blockedRows([l.name, r.started.terminal, seat, ...where], r.started.terminal, "start", h?.ping, l.seat.cli, permissionAsk(t)));
     } else rows.push([l.name, r.started.terminal, seat, ...where, "started"]);
   }
   return { code: ok ? 0 : 1, text: table(h ? [...rows, h.next] : rows) };

@@ -60,7 +60,7 @@ Flags. Each one copies a field name from the skill.
 - `--subagent-type P`: the persona the skill names. `poteto-agent` and `comment-sicko` may start their own children. `generalPurpose` means no persona. Any other value is refused.
 - `--may-spawn`: let any other child start its own children. Readonly children never may, and nesting stops at depth 3.
 - `--effort +1`, `--effort -1`, or `--effort LEVEL`: move the reasoning effort. The model family never changes.
-- `--seat S`: use this one seat instead of the role's, as `<cli>:<model> [effort]` or `inherit-parent`. For swarm race arms. An omp seat is refused unless the config sets `approvals = "full"`, because omp asks before every shell command.
+- `--seat S`: use this one seat instead of the role's, as `<cli>:<model> [effort]` or `inherit-parent`. For swarm race arms.
 - `--unlike CHILD` or `--unlike parent`: pick a seat whose model family differs from that child's or from yours.
 - `--name N`: name the children after `N` instead of the role.
 - `--retain` or `--remove`: keep the child's terminal after its result is collected, or end it. The configuration decides when neither is given.
@@ -103,6 +103,7 @@ arena-runners-1r1-t1s3  done DONE  9m  report=/…/arena-runners-1r1-t1s3/report
 
 - `done <VERDICT> [round N] <age> report=<file>`: the child finished. Its answer is the `report=` file. Read it. The verdict is `DONE`, or `PASS`, `ISSUES` or `BLOCKED` when the brief asked for one. `round N` appears from the second round on.
 - `blocked at start` or `blocked at run`: a dialog in the child needs a person. The port never answers it. Do what the `next:` line says. It is reported once, then listed as pending.
+- `blocked at run  asks "<what>"`: the child asks permission to run a shell command, and the row names it. Approve it with the `hc keys` command on the `next:` line when the child's task calls for that command. Its own `pstack-hc done` line always does. When it does not, tell the user instead.
 - `failed <class> "<evidence>"`: the child exited, reported an error, or ended its turn twice without finishing (`failed stalled`). When `wait` could, it already retried the same model (`transient`, up to two retries) or moved to the fallback model (`account`), and the row says `respawned as <child>`. A retry that could not start says `respawn as <child> … failed` instead. Otherwise do what the `next:` line says.
 - `retained`, `removed` or `ended`: what happened to the terminal after collection.
 - `pending:` lists each child still out, as `working`, `starting`, `blocked at start`, `nudged`, or `idle (round N collected)` for a named child that is waiting for your follow-up. `respawn due`, `delivery due` and `nudge due` are steps still to do. The watcher does them, or with no watcher the next `wait` does.
@@ -120,7 +121,7 @@ These stay plain `hc` commands.
 - `herdr-app do agent.focus --terminal <address>` shows it to the user.
 - `hc kill <child>` then `hc rm <child>` ends a retained child.
 
-Never answer a `blocked` dialog for a child, and never force a send.
+Never answer a `blocked` dialog for a child unless its `next:` line gives the `hc keys` command, and never force a send.
 
 ## As a child
 

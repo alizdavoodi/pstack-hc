@@ -7,6 +7,7 @@
 #   nostatus  never report status
 #   dialog    stay blocked at start until a line arrives, then idle without starting a turn
 #   dialog2   as dialog, then block again inside the first turn until another line arrives
+#   ask       block inside the first turn as a permission prompt asking for the argument, until a line arrives
 #   exit      exit with the code in the argument (default 1) on the first message
 #   error     report error with the argument as its message on the first message
 #   run       run the argument as a shell line in each turn, then end the turn
@@ -26,7 +27,7 @@ log=$PSTACK_FAKE/log/${HC_TERMINAL_ID:-none}.txt
 mkdir -p "$PSTACK_FAKE/log"
 note() { printf '%s\n' "$*" >> "$log"; }
 # msg travels base64-encoded in the record (measured against hc 0.1.20).
-st() { [ "$mode" = nostatus ] || printf "\033]7501;state=%s:app=%s%s\033\\" "$1" "$app" "${2:+:msg=$(printf %s "$2" | base64 | tr -d "\n")}"; }
+st() { [ "$mode" = nostatus ] || printf "\033]7501;state=%s:app=%s%s%s\033\\" "$1" "$app" "${2:+:msg=$(printf %s "$2" | base64 | tr -d "\n")}" "${3:+:kind=$3}"; }
 
 note "argv: $*"
 echo "fake $cli up as ${HC_TERMINAL_ID:-none}, mode $mode"
@@ -45,6 +46,9 @@ while IFS= read -r line; do
   esac
   st working
   [ "$mode" = run ] && (sh -c "$arg") >> "$log" 2>&1
+  if [ "$mode" = ask ]; then
+    st blocked "$arg" permission; echo "$arg (enter approves)"; IFS= read -r _; note "permission answered"; mode=ok
+  fi
   if [ "$mode" = dialog2 ]; then
     st blocked; echo "Allow this command? (press enter)"; IFS= read -r _; note "second dialog answered"; mode=ok
   fi

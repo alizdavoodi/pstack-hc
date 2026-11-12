@@ -1,6 +1,6 @@
 import {
-  ageMs, childDir, claim, collectedPath, deliverText, doneMarkers, fallbackChain, isDirty, LAUNCH_S, listChildren, loadPort, nextBlocked, parentSeat,
-  parseChildName, readChildFiles, readLaunch, readTask, refusal, reportPath, respawnLaunch, runDir, seatText, spawn, table, treeChanged,
+  ageMs, blockedRows, childDir, claim, collectedPath, deliverText, doneMarkers, fallbackChain, isDirty, LAUNCH_S, listChildren, loadPort, parentSeat,
+  parseChildName, quote, readChildFiles, readLaunch, readTask, refusal, reportPath, respawnLaunch, runDir, seatText, spawn, table, treeChanged,
   writeCollected, writeMarker, writeReplaced,
 } from "./child.ts";
 import { join } from "node:path";
@@ -53,7 +53,6 @@ const mins = (ms: number) => `${Math.max(0, Math.floor(ms / 60_000))}m`;
 /** True only when the text went in. A refused or failed send leaves no marker, so the next pass tries again. */
 const landed = (t: Terminal, text: string) =>
   hc.send(t, text).then((r) => r === "sent", (e: unknown) => { if (e instanceof HcError) return false; throw e; });
-const quote = (s: string) => JSON.stringify(s.length > 160 ? s.slice(0, 157) + "..." : s);
 
 /** A delivery or nudge queued by a pass: `ok` is its pending item once started, `due` when it did not fit. */
 type Send = { ok: string; due: string; run: () => Promise<unknown> };
@@ -177,7 +176,7 @@ export async function pass(ctx: Ctx, targets: Set<ChildName>, explicit: Readonly
         break;
       case "surface":
         if (s.s === "blocked" && await writeMarker(dir, { m: "surfaced", episode: s.episode })) {
-          rows.push([name, `blocked at ${s.at}`], nextBlocked(t!.address, s.at, !hands.tool));
+          rows.push(...blockedRows([name], t!.address, s.at, !hands.tool, l.seat.cli, s.ask));
           p.surfaced = true;
         }
         pending.push(`${name} blocked at ${s.s === "blocked" ? s.at : "start"} ${age}`);

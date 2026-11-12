@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Refused, childName, composeBrief, done, launchEnv, nextBlocked, plan, readChildFiles, respawnLaunch, writeMarker } from "../../src/child.ts";
+import { Refused, blockedRows, childName, composeBrief, done, launchEnv, nextBlocked, plan, readChildFiles, respawnLaunch, writeMarker } from "../../src/child.ts";
 import type { Launch, PlanInput, SpawnFlags } from "../../src/child.ts";
 import type { AbsPath, Config } from "../../src/config.ts";
 import type { HcTerminal, Terminal } from "../../src/hc.ts";
@@ -54,9 +54,7 @@ test("plan refuses before any side effect", () => {
   const signed = { repo: "/repo" as AbsPath, common: "/repo/.git" as AbsPath, signs: true };
   expect(refusal({ seats: [codex], flags: flags({ environment: "cloud" }), repo: signed })).toContain("codex:gpt-6.1-sol high: this repository signs its commits");
   expect(refusal({ seats: [claude], flags: flags({ environment: "cloud" }), repo: signed }), "claude has no sandbox in the way").toBeNull();
-  const omp: ResolvedSeat = { ...claude, cli: "omp", model: "a/m", effort: "low" };
-  expect(refusal({ seats: [omp] })).toBe(`omp:a/m low: omp asks before every shell command unless approvals = "full", so an omp child cannot finish under approvals = "auto". Name another --seat`);
-  expect(refusal({ seats: [omp], cfg: { ...cfg, approvals: "full" } })).toBeNull();
+  expect(refusal({ seats: [{ ...claude, cli: "omp", model: "a/m", effort: "low" }] }), "an omp child asks before shell commands instead").toBeNull();
 });
 
 test("children are seats times briefs, each on the next free index", () => {
@@ -126,7 +124,7 @@ test("each contract tag keeps its line only when it holds", () => {
   expect(p).not.toContain("you may not start any");
 
   for (const cli of ["claude", "pi", "omp"] as const) {
-    const b = brief({ subagentType: "poteto-agent" }, { seats: [{ ...claude, cli }], cfg: { ...cfg, approvals: "full" } });
+    const b = brief({ subagentType: "poteto-agent" }, { seats: [{ ...claude, cli }], cfg });
     expect(b, `${cli} loads the agent file at launch, so the brief does not repeat it`).not.toContain("agents/");
     expect(b).toContain("- Read /nix/pstack/skills/poteto-mode/SKILL.md in full");
   }
@@ -174,4 +172,15 @@ test("a blocked row names `wait` only when nothing else delivers the brief or pi
   expect(nextBlocked(t, "run"), "polled run").toEndWith("Then `pstack-hc wait` picks it up again.");
   expect(nextBlocked(t, "start", true), "watched start").toEndWith("The brief is delivered once it is answered.");
   expect(nextBlocked(t, "run", true), "watched run").toEndWith("The next message comes when it has news.");
+});
+
+test("a permission block names what it asks, and how to answer it only when the CLI's keys are known", () => {
+  const t = "t4" as Terminal;
+  const ask = "Allow tool: bash Command: pstack-hc done --status PASS";
+  const [row, next] = blockedRows(["c-1-t1"], t, "run", false, "omp", ask);
+  expect(row).toEqual(["c-1-t1", "blocked at run", `asks ${JSON.stringify(ask)}`]);
+  expect(next).toBe("  next: approve it with `hc keys t4 enter` if the child's task calls for that command, or `hc keys t4 down enter` to allow its shell for the rest of its session. Tell the user instead if it does not. Then `pstack-hc wait` picks it up again.");
+  expect(blockedRows(["c-1-t1"], t, "run", false, "claude", ask)[1], "a CLI without keys").toBe(nextBlocked(t, "run"));
+  expect(blockedRows(["c-1-t1"], t, "run", true, "omp", null), "not a permission prompt").toEqual([["c-1-t1", "blocked at run"], nextBlocked(t, "run", true)]);
+  expect(blockedRows(["c"], t, "run", false, "omp", "x\n".repeat(200))[0][2], "one line, cut").toMatch(/^asks "(x\\n)+x\.\.\."$/);
 });

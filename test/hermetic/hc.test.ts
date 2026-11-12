@@ -65,7 +65,7 @@ test("an error status carries the program's own message", async () => {
   core().fakeIn(o.dir, { m: "error", msg: "429 Too Many Requests: usage limit" });
   const r = await hc.launch(o);
   expect(await hc.waitChildren(30)).toBe("children");
-  expect((await hc.get(r.terminal))?.status).toEqual({ state: "error", msg: "429 Too Many Requests: usage limit", app: "pi" });
+  expect((await hc.get(r.terminal))?.status).toEqual({ state: "error", msg: "429 Too Many Requests: usage limit", app: "pi", kind: null });
   await hc.end(r.terminal);
 }, 60_000);
 

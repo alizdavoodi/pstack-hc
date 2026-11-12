@@ -20,7 +20,7 @@ const files = (p: Partial<ChildFiles> = {}): ChildFiles => ({
   launchFailed: null, launching: false, delivered: false, nudgedTurn: null, surfaced: new Set(), respawnedAs: null, replaced: null, told: new Set(), ...p,
 });
 const term = (state: HcState | null, p: Partial<HcTerminal> = {}): HcTerminal => ({
-  address: "t9" as Terminal, name: "c-1-t1", live: true, status: state && { state, msg: null, app: "codex" },
+  address: "t9" as Terminal, name: "c-1-t1", live: true, status: state && { state, msg: null, app: "codex", kind: null },
   turn: 1, parent: "t1" as Terminal, labels: {}, argv: [], firstSent: true, created: 1, ...p,
 });
 const unsent = { started: { terminal: "t9" as Terminal, sent: false, turn: 0 } };
@@ -40,10 +40,14 @@ describe("observe, first match wins", () => {
     ["terminal gone", null, files(), { s: "failed", where: "exit", cls: "unknown", evidence: "terminal gone" }],
     ["process finished", term("idle", { live: false }), files(), { s: "failed", where: "exit", cls: "unknown", evidence: "exited" }],
     ["status error", term("error"), files(), { s: "failed", where: "error", cls: "unknown", evidence: "exited" }],
-    ["blocked after delivery", term("blocked"), files(), { s: "blocked", at: "run", episode: "run-1", screen: "" }],
-    ["blocked before delivery", term("blocked"), files(unsent), { s: "blocked", at: "start", episode: "start-1", screen: "" }],
+    ["blocked after delivery", term("blocked"), files(), { s: "blocked", at: "run", episode: "run-1", screen: "", ask: null }],
+    ["blocked before delivery", term("blocked"), files(unsent), { s: "blocked", at: "start", episode: "start-1", screen: "", ask: null }],
+    ["a permission prompt carries what it asks", term("blocked", { status: { state: "blocked", msg: "Allow tool: bash Command: ls", app: "omp", kind: "permission" } }), files(),
+      { s: "blocked", at: "run", episode: "run-1", screen: "", ask: "Allow tool: bash Command: ls" }],
+    ["another kind of block asks nothing", term("blocked", { status: { state: "blocked", msg: "Trust this folder?", app: "omp", kind: "question" } }), files(),
+      { s: "blocked", at: "run", episode: "run-1", screen: "", ask: null }],
     ["dialog gone, task never went in", term("idle", { turn: 0 }), files(unsent), { s: "undelivered" }],
-    ["not sent and not idle", term("working", { turn: 0 }), files(unsent), { s: "blocked", at: "start", episode: "start-0", screen: "" }],
+    ["not sent and not idle", term("working", { turn: 0 }), files(unsent), { s: "blocked", at: "start", episode: "start-0", screen: "", ask: null }],
     ["a redelivered task counts as sent", term("working", { turn: 0 }), files({ ...unsent, delivered: true }), { s: "working" }],
     ["idle past the delivery turn", term("idle", { turn: 2 }), files(), { s: "stalled" }],
     ["done past the delivery turn", term("done", { turn: 2 }), files(), { s: "stalled" }],
@@ -55,14 +59,14 @@ describe("observe, first match wins", () => {
   ])("%s", (_, t, f, want) => expect(observe(launch, t, f, "", report)).toEqual(want));
 
   test("a failure carries status.msg, else the last screen line, as evidence", () => {
-    const t = term("error", { status: { state: "error", msg: "HTTP 503", app: "codex" } });
+    const t = term("error", { status: { state: "error", msg: "HTTP 503", app: "codex", kind: null } });
     expect(observe(launch, t, files(), "x", report)).toMatchObject({ cls: "transient", evidence: "HTTP 503" });
     expect(observe(launch, null, files(), "a\nconnection timed out\n\n", report)).toMatchObject({ cls: "transient", evidence: "connection timed out" });
   });
 
   test("a done child is never reclassified, so its own 'Unauthorized' output stays a task result", async () => {
     const screen = await fixture("done-unauthorized.screen.txt");
-    const t = term("done", { turn: 2, live: false, status: { state: "error", msg: "Unauthorized", app: "codex" } });
+    const t = term("done", { turn: 2, live: false, status: { state: "error", msg: "Unauthorized", app: "codex", kind: null } });
     expect(observe(launch, t, files({ doneRounds: 1, lastVerdict: "ISSUES" }), screen, report)).toEqual({ s: "done", verdict: "ISSUES", report });
   });
 });
@@ -94,9 +98,9 @@ describe("nextAction, one case per row", () => {
     ["starting", { s: "starting" }, files(), launch, [], false, { a: "none" }],
     ["working", { s: "working" }, files(), launch, [], false, { a: "none" }],
     ["undelivered", { s: "undelivered" }, files(), launch, [], false, { a: "deliver" }],
-    ["blocked, not yet surfaced", { s: "blocked", at: "start", episode: "start-0", screen: "" }, files(), launch, [], false, { a: "surface" }],
-    ["blocked, this episode surfaced", { s: "blocked", at: "run", episode: "run-2", screen: "" }, files({ surfaced: new Set(["run-2"]) }), launch, [], false, { a: "none" }],
-    ["blocked again after an earlier episode", { s: "blocked", at: "run", episode: "run-2", screen: "" }, files({ surfaced: new Set(["start-0"]) }), launch, [], false, { a: "surface" }],
+    ["blocked, not yet surfaced", { s: "blocked", at: "start", episode: "start-0", screen: "", ask: null }, files(), launch, [], false, { a: "surface" }],
+    ["blocked, this episode surfaced", { s: "blocked", at: "run", episode: "run-2", screen: "", ask: null }, files({ surfaced: new Set(["run-2"]) }), launch, [], false, { a: "none" }],
+    ["blocked again after an earlier episode", { s: "blocked", at: "run", episode: "run-2", screen: "", ask: null }, files({ surfaced: new Set(["start-0"]) }), launch, [], false, { a: "surface" }],
     ["done", { s: "done", verdict: "DONE", report }, files(), launch, [], false, { a: "collect" }],
     ["stalled, not nudged this round", { s: "stalled" }, files(), launch, [], false, { a: "nudge" }],
     ["stalled, nudged this round", { s: "stalled" }, files({ nudgedTurn: 2 }), launch, [], false, { a: "collect" }],
@@ -117,7 +121,7 @@ describe("newsKey, one piece of news per key", () => {
   test.each<[string, ReturnType<typeof nextAction>, ChildState, ChildFiles, string | null]>([
     ["a done round", { a: "collect" }, { s: "done", verdict: "PASS", report }, files({ doneRounds: 2, collectedRounds: 1 }), "r2"],
     ["a failed round after one collected", { a: "collect" }, failed, files({ doneRounds: 1, collectedRounds: 1 }), "r2"],
-    ["a blocked episode", { a: "surface" }, { s: "blocked", at: "run", episode: "run-3", screen: "" }, files(), "run-3"],
+    ["a blocked episode", { a: "surface" }, { s: "blocked", at: "run", episode: "run-3", screen: "", ask: null }, files(), "run-3"],
     ["a replaced attempt", { a: "collect" }, failed, files({ respawnedAs: "c-1r1-t1" as ChildName }), null],
     ["a nudge is no news", { a: "nudge" }, { s: "stalled" }, files(), null],
   ])("%s", (_, a, s, f, want) => expect(newsKey(a, s, f)).toBe(want));

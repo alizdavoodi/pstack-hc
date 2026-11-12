@@ -20,6 +20,8 @@ export interface CliProfile {
   readonly carriesPersona: boolean; // launch() puts o.persona in the system prompt; otherwise the brief tells the child to read it
   launch(seat: ResolvedSeat, o: LaunchOptions): string[];
   refuse(o: LaunchOptions): string | null; // a launch this CLI cannot carry out, said in one line, or null
+  // `hc keys` words that answer its permission prompt: approve this one command, or every one for the rest of the session
+  readonly approve?: { readonly once: readonly string[]; readonly session: readonly string[] };
   parse(argv: readonly string[]): { model: string | null; effort: Level | null }; // for inherit-parent
   efforts(model: string | null): readonly Level[];
   family(model: string | null): string | null;

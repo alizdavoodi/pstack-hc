@@ -11,6 +11,7 @@ export type FakeScript =
   | { m: "nostatus" }              // never report status: hc run waits its 60 s and reports sent: false
   | { m: "dialog" }                // blocked at start until a line arrives
   | { m: "dialog2" }               // blocked at start, then again inside its first turn
+  | { m: "ask"; msg: string }      // blocked inside its first turn by a permission prompt asking for `msg`
   | { m: "exit"; code: number }    // exit with `code` on the first message
   | { m: "error"; msg: string }    // report error with `msg` on the first message
   | { m: "run"; sh: string }       // run `sh` in each turn (write a file, call pstack-hc done), then end the turn
@@ -45,7 +46,7 @@ function hcRaw(args: string[]): { code: number; out: string } {
 }
 
 function script(s: FakeScript): string {
-  const arg = s.m === "exit" ? String(s.code) : s.m === "error" || s.m === "die" ? s.msg : s.m === "run" ? s.sh : "";
+  const arg = s.m === "exit" ? String(s.code) : s.m === "error" || s.m === "die" || s.m === "ask" ? s.msg : s.m === "run" ? s.sh : "";
   return `${s.m}\n${arg}`;
 }
 

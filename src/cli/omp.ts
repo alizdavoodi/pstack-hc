@@ -35,16 +35,15 @@ export const omp: CliProfile = {
       ...(seat.effort ? [`--thinking=${seat.effort}`] : []),
       // Measured: given a path, omp appends the file's text.
       ...(o.persona ? [`--append-system-prompt=${o.persona}`] : []),
-      // Only reached under approvals = "full" (see refuse): yolo is the one mode that asks nothing.
-      "--approval-mode=yolo",
+      // Measured: write edits files unasked and asks before each shell command; yolo asks nothing.
+      `--approval-mode=${o.approvals === "full" ? "yolo" : "write"}`,
       `--tools=${TOOLS.filter((t) => !o.readonly || !WRITING.includes(t)).join(",")}`,
       ...(o.cwd === homedir() ? ["--allow-home"] : []),
     ];
   },
-  // Measured, omp 18.18.8: --approval-mode=write still asks before every shell command, and every child must run one,
-  // `pstack-hc done`. Only yolo asks nothing, and running it under "auto" would break what "auto" promises.
-  refuse: (o) => o.approvals === "full" ? null
-    : `omp asks before every shell command unless approvals = "full", so an omp child cannot finish under approvals = "auto"`,
+  refuse: () => null,
+  // Measured, omp 18.18.8: the dialog lists Approve, Approve bash for this session, Deny, with the first selected.
+  approve: { once: ["enter"], session: ["down", "enter"] },
   parse: (argv) => ({ model: flagValue(argv, ["--model"]), effort: asLevel(flagValue(argv, ["--thinking"]), LEVELS) }),
   efforts: () => LEVELS,
   family: familyOf,

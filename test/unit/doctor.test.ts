@@ -4,7 +4,9 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { parseOmpModels } from "../../src/cli/omp.ts";
 import { parsePiModels, PI_LEVELS } from "../../src/cli/pi.ts";
-import { draftConfig } from "../../src/doctor.ts";
+import { doctor, draftConfig } from "../../src/doctor.ts";
+import { PROFILES } from "../../src/cli/index.ts";
+import type { CliProfile } from "../../src/cli/index.ts";
 import { parseConfig } from "../../src/config.ts";
 import { PORT_ROLES } from "../../src/roles.ts";
 
@@ -82,21 +84,30 @@ describe("doctor", () => {
     expect(r.out).toContain(`warn  skills ${join(home, ".claude/skills")}: 1 names are not pstack-hc's and shadow pstack's: tdd`);
   });
 
-  test("fails a seat that spawn would refuse under the config, like a missing model", () => {
-    const base = readFileSync(configFile, "utf8").replace("pi:openai-codex/gpt-nope high", "omp:a/m low");
-    writeFileSync(configFile, base);
-    const auto = run("doctor");
-    expect(auto.code).toBe(1);
-    expect(auto.out).toContain(`FAIL  seat "omp:a/m low" (how explorer): spawn refuses it: omp asks before every shell command unless approvals = "full"`);
-    writeFileSync(configFile, base.replace(/^approvals = "auto"/m, `approvals = "full"`));
-    expect(run("doctor").out, "under full the seat is only checked against the catalog").toContain(`ok    seat "omp:a/m low" (how explorer): listed by omp`);
+  test("passes an omp seat under auto, and fails a seat its profile refuses under the config", async () => {
+    writeFileSync(configFile, readFileSync(configFile, "utf8").replace("pi:openai-codex/gpt-nope high", "omp:a/m low"));
+    expect(run("doctor").out, "an omp child asks before shell commands, so auto is fine").toContain(`ok    seat "omp:a/m low" (how explorer): listed by omp`);
+    // No CLI refuses on the config alone any more, so the check is proven with a stubbed refusal, in process.
+    const saved = { refuse: PROFILES.omp.refuse, PATH: process.env.PATH, HOME: process.env.HOME };
+    (PROFILES.omp as { refuse: CliProfile["refuse"] }).refuse = (o) => (o.approvals === "auto" ? "stub refusal" : null);
+    process.env.PATH = `${bin}:/bin:/usr/bin`;
+    process.env.HOME = home;
+    try {
+      const r = await doctor({ HOME: home, XDG_CONFIG_HOME: xdg, PSTACK_HC_TREE: tree, PATH: process.env.PATH });
+      expect(r.code).toBe(1);
+      expect(r.text).toContain(`FAIL  seat "omp:a/m low" (how explorer): spawn refuses it: stub refusal`);
+    } finally {
+      (PROFILES.omp as { refuse: CliProfile["refuse"] }).refuse = saved.refuse;
+      process.env.PATH = saved.PATH;
+      process.env.HOME = saved.HOME;
+    }
   });
 });
 
-test("the setup template is the design's config block and says an omp seat needs full", () => {
+test("the setup template is the design's config block and says an omp child asks under auto", () => {
   const block = /### The whole config file\n\n```toml\n([\s\S]*?)```/.exec(readFileSync(join(ROOT, "DESIGN.md"), "utf8"))![1];
   expect(draftConfig(() => true)).toBe(block!);
-  expect(block).toContain(`approvals = "auto"     # nobody clicks for a child: auto | full. An omp seat needs full\n`);
+  expect(block).toContain(`approvals = "auto"     # nobody clicks for a child: auto | full. Under auto an omp child asks before each shell command\n`);
 });
 
 test("the drafted config with every seat kept is the design's example and parses", () => {

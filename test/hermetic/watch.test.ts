@@ -341,3 +341,21 @@ test("a watcher respawn that cannot launch pings once, and collect prints wait's
     process.chdir(core().root);
   }
 }, 90_000);
+
+test("collect shows what a permission prompt asks and the hc keys that answer it, and enter lets the child go on", async () => {
+  const m = await startMain();
+  const name = `ask-1-${m.t}`;
+  const ask = "Allow tool: bash Command: pstack-hc done --status PASS";
+  core().fakeIn(m.dirOf(name), { m: "ask", msg: ask });
+  const out = await as(m.t, () => spawnCommand(spawnFlags("general", [writeBrief(core().root)], { name: "ask", seat: "omp:a/m low" }), process.env));
+  expect(out.code, out.text).toBe(0);
+  const child = parseChildName(name);
+  await until(async () => (await hc.get(child))?.status?.state === "blocked", "the permission prompt");
+  expect((await hc.get(child))?.status, "hc keeps the block's kind and message").toEqual({ state: "blocked", msg: ask, app: "omp", kind: "permission" });
+  const t = (await hc.get(child))!.address;
+  const got = await collect(m, [name]);
+  expect(got.text).toMatch(new RegExp(`^${name}\\s+blocked at run\\s+asks ${JSON.stringify(ask)}$`, "m"));
+  expect(got.text).toContain(`  next: approve it with \`hc keys ${t} enter\` if the child's task calls for that command, or \`hc keys ${t} down enter\` to allow its shell for the rest of its session. Tell the user instead if it does not.`);
+  expect(hcCli(["keys", t, "enter"]).code, "the printed command answers the prompt").toBe(0);
+  await until(() => core().log(t).includes("permission answered"), "the fake to take the answer");
+}, 90_000);

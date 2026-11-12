@@ -49,9 +49,11 @@ describe("golden launch argv", () => {
   const all = "--tools=read,bash,edit,write,grep,glob,lsp,todo,web_search,ask";
   const ro = "--tools=read,bash,grep,glob,lsp,todo,web_search,ask";
   test.each([
+    ["auto", o({}), ["omp", "--model=anthropic/claude-opus-5-5", "--thinking=xhigh", "--approval-mode=write", all]],
+    ["auto readonly", o({ readonly: true }), ["omp", "--model=anthropic/claude-opus-5-5", "--thinking=xhigh", "--approval-mode=write", ro]],
     ["full", o({ approvals: "full" }), ["omp", "--model=anthropic/claude-opus-5-5", "--thinking=xhigh", "--approval-mode=yolo", all]],
     ["full readonly", o({ approvals: "full", readonly: true }), ["omp", "--model=anthropic/claude-opus-5-5", "--thinking=xhigh", "--approval-mode=yolo", ro]],
-    ["cwd is home", o({ approvals: "full", cwd: homedir() as AbsPath }), ["omp", "--model=anthropic/claude-opus-5-5", "--thinking=xhigh", "--approval-mode=yolo", all, "--allow-home"]],
+    ["cwd is home", o({ cwd: homedir() as AbsPath }), ["omp", "--model=anthropic/claude-opus-5-5", "--thinking=xhigh", "--approval-mode=write", all, "--allow-home"]],
   ])("omp %s", (_, opts, argv) => expect(PROFILES.omp.launch(omp, opts)).toEqual(argv));
 
   test("codex refuses an isolated child in a repository that signs its commits, unless approvals are full", () => {
@@ -59,13 +61,13 @@ describe("golden launch argv", () => {
     expect(PROFILES.codex.refuse(signed)).toContain("commit.gpgsign");
     expect(PROFILES.codex.refuse({ ...signed, approvals: "full" })).toBeNull();
     expect(PROFILES.codex.refuse(o({ git }))).toBeNull();
-    for (const cli of ["claude", "pi"] as const) expect(PROFILES[cli].refuse(signed)).toBeNull();
+    for (const cli of ["claude", "pi", "omp"] as const) expect(PROFILES[cli].refuse(signed)).toBeNull();
   });
 
-  test("omp refuses every launch unless approvals are full, because it asks before each shell command", () => {
-    expect(PROFILES.omp.refuse(o({}))).toBe(`omp asks before every shell command unless approvals = "full", so an omp child cannot finish under approvals = "auto"`);
-    expect(PROFILES.omp.refuse(o({ readonly: true })), "readonly does not help: done is a shell command").not.toBeNull();
-    expect(PROFILES.omp.refuse(o({ approvals: "full", git: { ...git, signs: true } }))).toBeNull();
+  test("omp never refuses; only omp knows the keys that answer its permission prompt", () => {
+    for (const p of [o({}), o({ readonly: true }), o({ approvals: "full" }), o({ approvals: "full", readonly: true })]) expect(PROFILES.omp.refuse(p)).toBeNull();
+    expect(PROFILES.omp.approve).toEqual({ once: ["enter"], session: ["down", "enter"] });
+    expect((["claude", "codex", "pi", "omp"] as const).filter((c) => PROFILES[c].approve)).toEqual(["omp"]);
   });
 
   test("claude, pi and omp append the persona's agent file to the system prompt; codex's argv does not change", () => {
@@ -75,7 +77,7 @@ describe("golden launch argv", () => {
       "--add-dir", "/state/c1", "/nix/tree/pstack", "--permission-mode", "auto", "--disallowedTools", "Agent"]);
     expect(PROFILES.pi.launch(seat("pi", "ollama/x", "low"), p)).toEqual(["pi", "--model", "ollama/x", "--thinking", "low", "--append-system-prompt", file,
       "--exclude-tools", "subagent"]);
-    expect(PROFILES.omp.launch(seat("omp", null, "low"), { ...p, approvals: "full" })).toEqual(["omp", "--thinking=low", `--append-system-prompt=${file}`, "--approval-mode=yolo",
+    expect(PROFILES.omp.launch(seat("omp", null, "low"), p)).toEqual(["omp", "--thinking=low", `--append-system-prompt=${file}`, "--approval-mode=write",
       "--tools=read,bash,edit,write,grep,glob,lsp,todo,web_search,ask"]);
     expect(PROFILES.codex.launch(seat("codex", "m", null), p)).toEqual(PROFILES.codex.launch(seat("codex", "m", null), o({})));
     expect((["claude", "codex", "pi", "omp"] as const).filter((c) => PROFILES[c].carriesPersona)).toEqual(["claude", "pi", "omp"]);

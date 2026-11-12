@@ -9,7 +9,8 @@ export type FailureClass = "account" | "transient" | "unknown";
 export type ChildState =
   | { s: "starting" } // its launch is still in flight
   | { s: "working" } | { s: "done"; verdict: Verdict; report: AbsPath }
-  | { s: "blocked"; at: "start" | "run"; episode: string; screen: string } // a person is needed. Never forced. One surface per episode.
+  // Someone must answer its dialog. Never forced. One surface per episode. `ask` is what a permission prompt wants to run.
+  | { s: "blocked"; at: "start" | "run"; episode: string; screen: string; ask: string | null }
   | { s: "undelivered" } // the dialog is gone, the launch task never went in
   | { s: "stalled" } // turn ended past delivery, no new done marker
   | { s: "failed"; where: "launch" | "exit" | "error"; cls: FailureClass; evidence: string };
@@ -51,7 +52,7 @@ export function observe(l: Launch, t: HcTerminal | null, f: ChildFiles, screenTa
   const state = t.status?.state ?? null;
   if (state === "error") return failed("error");
   const sent = started.sent || f.delivered;
-  const blocked = (at: "start" | "run"): ChildState => ({ s: "blocked", at, episode: `${at}-${t.turn}`, screen: screenTail });
+  const blocked = (at: "start" | "run"): ChildState => ({ s: "blocked", at, episode: `${at}-${t.turn}`, screen: screenTail, ask: permissionAsk(t) });
   if (state === "blocked") return blocked(sent ? "run" : "start");
   if (!sent && state === "idle") return { s: "undelivered" };
   if (!sent) return blocked("start");
@@ -61,7 +62,11 @@ export function observe(l: Launch, t: HcTerminal | null, f: ChildFiles, screenTa
   return { s: "working" };
 }
 
-export const lastLine = (text: string) => text.split("\n").map((x) => x.trim()).findLast(Boolean) ?? null;
+/** hc's status message for a permission block, which names what the child wants to run; null for any other block. */
+export const permissionAsk = (t: HcTerminal | null): string | null =>
+  t?.status?.state === "blocked" && t.status.kind === "permission" ? t.status.msg ?? "" : null;
+
+export const lastLine =(text: string) => text.split("\n").map((x) => x.trim()).findLast(Boolean) ?? null;
 
 // Account: retrying the same provider will not help, so the chain moves on. A plain 429 is transient,
 // but a 429 that says a usage limit or quota was reached is the account (measured on pi and omp).
