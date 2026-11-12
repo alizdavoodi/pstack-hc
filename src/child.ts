@@ -12,6 +12,7 @@ import { lastLine, permissionAsk, VERDICTS } from "./observe.ts";
 import type { ChildState, Verdict } from "./observe.ts";
 import { launchWords, parseRole, parseRolesFile, resolve, roleKind } from "./roles.ts";
 import type { CliName, EffortFlag, ParentSeat, ResolvedSeat, RoleName, RolesFile } from "./roles.ts";
+import type { CapsuleFile, RelPath, TestTask } from "./test-task.ts";
 
 export type ChildName = string & { readonly __child: unique symbol }; // <slug>-<k>[r<attempt>]-<parentAddr>, <= 32 chars
 export type Persona = "poteto-agent" | "comment-sicko";
@@ -236,11 +237,54 @@ export function parseChildName(s: string): ChildName {
 }
 
 // git runs here and nowhere else in src/.
-async function git(cwd: string, args: readonly string[], env: Record<string, string> = {}): Promise<string> {
+async function gitBytes(cwd: string, args: readonly string[], env: Record<string, string> = {}): Promise<Uint8Array> {
   const p = Bun.spawn(["git", ...args], { cwd, env: { ...process.env, ...env }, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
-  const [out, err, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
+  const [out, err, code] = await Promise.all([new Response(p.stdout).bytes(), new Response(p.stderr).text(), p.exited]);
   if (code !== 0) throw new Error(`git ${args[0]}: ${err.trim() || `exit ${code}`}`);
-  return out.trim();
+  return out;
+}
+
+const git = async (cwd: string, args: readonly string[], env: Record<string, string> = {}) =>
+  new TextDecoder().decode(await gitBytes(cwd, args, env)).trim();
+
+export type CapsuleInputs = { repo: AbsPath; base: string; dest: RelPath; files: readonly CapsuleFile[] };
+
+/** Resolve the revision and every curated path once, before claiming a child. */
+export async function prepareCapsule(repo: AbsPath, task: TestTask): Promise<CapsuleInputs> {
+  const base = await git(repo, ["rev-parse", "--verify", `${task.base}^{commit}`]);
+  const entries = (await git(repo, ["ls-tree", "-rz", "--full-tree", base])).split("\0");
+  const blobs = new Map(entries.flatMap((line) => {
+    const m = /^(\d+) (\w+) ([a-f0-9]+)\t([\s\S]+)$/.exec(line);
+    return m ? [[m[4]!, { mode: m[1]!, type: m[2]!, blob: m[3]! }] as const] : [];
+  }));
+  const files: CapsuleFile[] = [];
+  const add = (path: RelPath, kind: CapsuleFile["kind"]) => {
+    const entry = blobs.get(path);
+    if (!entry || entry.type !== "blob") throw new Refused(`task.json: ${JSON.stringify(path)} is not a tracked blob at base`);
+    if (!["100644", "100755"].includes(entry.mode)) throw new Refused(`task.json: ${JSON.stringify(path)} is a symlink at base`);
+    // A git tree can contain a symlink ancestor even when the requested descendant is absent.
+    if (!files.some((f) => f.path === path)) files.push({ path, kind, blob: entry.blob });
+  };
+  add(task.spec, "spec");
+  for (const [key, kind] of [["declarations", "declaration"], ["examples", "example"], ["support", "support"], ["docs", "doc"]] as const)
+    for (const path of task.context[key]) add(path, kind);
+  for (const [path, entry] of blobs) {
+    if ((path === task.dest || task.dest.startsWith(path + "/")) && entry.mode !== "040000")
+      throw new Refused(`task.json: dest collides with a tracked file: ${JSON.stringify(path)}`);
+  }
+  return { repo, base, dest: task.dest, files };
+}
+
+/** Only committed bytes enter a capsule. State metadata stays outside it. */
+export async function buildCapsule(capsule: AbsPath, input: CapsuleInputs): Promise<void> {
+  await mkdir(join(capsule, ".pstack"), { recursive: true });
+  for (const file of input.files) {
+    const target = join(capsule, file.path);
+    await mkdir(dirname(target), { recursive: true });
+    await writeFile(target, await gitBytes(input.repo, ["cat-file", "blob", file.blob]), { flag: "wx" });
+  }
+  await mkdir(join(capsule, input.dest), { recursive: true });
+  await writeJson(join(capsule, ".pstack", "manifest.json"), { base: input.base, dest: input.dest, files: input.files });
 }
 
 async function gitRepo(cwd: string): Promise<GitRepo | null> {
