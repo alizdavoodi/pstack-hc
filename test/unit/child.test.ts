@@ -13,14 +13,14 @@ const contract = readFileSync(join(import.meta.dir, "..", "..", "port", "contrac
 const claude: ResolvedSeat = { cli: "claude", model: "opus", effort: "xhigh", family: "anthropic", via: "role" };
 const codex: ResolvedSeat = { cli: "codex", model: "gpt-6.1-sol", effort: "high", family: "openai", via: "role" };
 const grants = { tree: "/nix/tree/pstack" as AbsPath, templates: "/cfg/herdr-core/templates" as AbsPath };
-const cfg: Config = { budget: "large", approvals: "auto", onDone: "retain", onDoneByRole: new Map([["how explorer" as RoleName, "remove"]]), roles: new Map() };
+const cfg: Config = { budget: "large", approvals: "auto", onDone: "retain", onDoneByRole: new Map([["how explorer" as RoleName, "remove"]]), roles: new Map(), blind: { piExtensions: [] } };
 const self = (labels: Record<string, string> = {}): HcTerminal =>
   ({ address: "t1s3" as Terminal, name: "main", live: true, status: null, turn: 0, parent: null, labels, argv: [], firstSent: true, created: 1 });
 const flags = (p: Partial<SpawnFlags> = {}): SpawnFlags => ({ role: "general", briefs: ["b.md"], subagentType: null, readonly: false,
   environment: null, cloudBaseBranch: null, effort: null, seat: null, unlike: null, name: null, maySpawn: false, lifecycle: null, ...p });
 const input = (p: Partial<PlanInput> = {}): PlanInput => ({ self: self(), role: "general" as RoleName, seats: [claude], briefs: ["/b/1.md" as AbsPath],
   flags: flags(), cfg, run: "/s/run" as AbsPath, taken: new Set(), cwd: "/repo" as AbsPath, repo: { repo: "/repo" as AbsPath, common: "/repo/.git" as AbsPath, signs: false }, bin: "/nix/out/bin/pstack-hc" as AbsPath,
-  grants, gitReadonly: false, ...p });
+  grants, gitReadonly: false, blind: null, ...p });
 const one = (p: Partial<PlanInput> = {}): Launch => plan(input(p))[0]!.launch;
 const refusal = (p: Partial<PlanInput>) => { try { plan(input(p)); return null; } catch (e) { expect(e).toBeInstanceOf(Refused); return (e as Error).message; } };
 
@@ -209,4 +209,24 @@ test("done refuses the last round's report until this round's answer is written"
   writeFileSync(report, "round 2 answer\n");
   expect(await done({ status: "PASS" }, env)).toEqual({ code: 0, text: "done: round 2, PASS. End your turn now." });
   rmSync(dir, { recursive: true, force: true });
+});
+
+test("test writer implies a fresh confined capsule and refuses incompatible flags and fallback seats", () => {
+  const blind = { base: "abc123", dest: "test/unit" as import("../../src/test-task.ts").RelPath };
+  const pi = { ...codex, cli: "pi", model: "openai-codex/gpt-6.1-sol" } satisfies ResolvedSeat;
+  const args: Partial<PlanInput> = { role: "test writer" as RoleName, seats: [pi], blind };
+  const l = one(args);
+  expect(l).toMatchObject({ cwd: `${l.dir}/capsule`, blind: { ...blind, capsule: `${l.dir}/capsule` }, maySpawn: false, isolate: null, persona: null });
+  expect(launchEnv(l).PSTACK_CAPSULE).toBe(l.cwd);
+  for (const [flag, value] of [["environment", "cloud"], ["readonly", true], ["maySpawn", true], ["subagentType", "generalPurpose"]] as const)
+    expect(refusal({ ...args, flags: flags({ [flag]: value }) })).toContain("test writer refuses");
+  for (const briefs of [[], ["/a", "/b"]] as AbsPath[][])
+    expect(refusal({ ...args, briefs })).toBe("test writer needs exactly one task.json file");
+  for (const seat of [claude, codex, { ...pi, cli: "omp" } satisfies ResolvedSeat]) {
+    expect(refusal({ ...args, seats: [seat] })).toContain("cannot carry a blind test writer");
+    expect(() => respawnLaunch(l, seat, cfg, "/s/run" as AbsPath, grants)).toThrow("cannot carry a blind test writer");
+  }
+  const retry = respawnLaunch(l, pi, cfg, "/s/run" as AbsPath, grants);
+  expect(retry.blind?.capsule).not.toBe(l.blind?.capsule);
+  expect(retry.cwd).toBe(retry.blind!.capsule);
 });

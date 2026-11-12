@@ -11,6 +11,8 @@ export type LaunchOptions = {
   approvals: Config["approvals"]; readonly: boolean; maySpawn: boolean; dir: AbsPath; cwd: AbsPath; tree: AbsPath;
   templates: AbsPath | null; git: { common: AbsPath; gitdir: AbsPath; signs: boolean } | null;
   persona: AbsPath | null; // the persona's agent file, which a profile that `carriesPersona` appends to the system prompt
+  blind: { capsule: AbsPath } | null;
+  piExtensions: readonly AbsPath[];
 };
 
 export interface CliProfile {

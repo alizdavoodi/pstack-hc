@@ -41,7 +41,7 @@ export const omp: CliProfile = {
       ...(o.cwd === homedir() ? ["--allow-home"] : []),
     ];
   },
-  refuse: () => null,
+  refuse: (o) => o.blind ? "cannot carry a blind test writer: its read confinement is not measured" : null,
   // Measured, omp 18.18.8: the dialog lists Approve, Approve bash for this session, Deny, with the first selected.
   approve: { once: ["enter"], session: ["down", "enter"] },
   parse: (argv) => ({ model: flagValue(argv, ["--model"]), effort: asLevel(flagValue(argv, ["--thinking"]), LEVELS) }),

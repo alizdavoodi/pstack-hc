@@ -11,7 +11,7 @@ const tree = "/nix/tree/pstack" as AbsPath;
 const templates = "/cfg/herdr-core/templates" as AbsPath;
 const git = { common: "/repo/.git" as AbsPath, gitdir: "/repo/.git/worktrees/c1" as AbsPath, signs: false };
 const signed = { ...git, signs: true };
-const o = (p: Partial<LaunchOptions>): LaunchOptions => ({ approvals: "auto", readonly: false, maySpawn: false, dir, cwd, tree, templates: null, git: null, persona: null, ...p });
+const o = (p: Partial<LaunchOptions>): LaunchOptions => ({ approvals: "auto", readonly: false, maySpawn: false, dir, cwd, tree, templates: null, git: null, persona: null, blind: null, piExtensions: [], ...p });
 const seat = (cli: ResolvedSeat["cli"], model: string | null, effort: ResolvedSeat["effort"]): ResolvedSeat =>
   ({ cli, model, effort, family: PROFILES[cli].family(model), via: "role" });
 
@@ -132,4 +132,15 @@ describe("per-CLI facts", () => {
     expect(PROFILES.claude.efforts("opus")).toEqual(["low", "medium", "high", "xhigh", "max"]);
     expect(PROFILES.codex.efforts(null)).toEqual(["minimal", "low", "medium", "high", "xhigh"]);
   });
+});
+
+test("blind pi argv is the measured file-only line, and other profiles refuse it", () => {
+  const opts = o({ blind: { capsule: dir }, piExtensions: ["/trusted/provider.ts" as AbsPath] });
+  expect(PROFILES.pi.launch(seat("pi", "ollama-cloud/deepseek-v4.1-flash:1017", "low"), opts)).toEqual([
+    "pi", "--model", "ollama-cloud/deepseek-v4.1-flash:1017", "--thinking", "low", "--offline", "--no-extensions",
+    "-e", "/nix/tree/port/confine.ts", "-e", "/trusted/provider.ts", "--no-mcp", "--no-skills", "--no-context-files",
+    "--no-prompt-templates", "--no-themes", "--tools", "read,grep,find,ls,edit,write",
+  ]);
+  for (const cli of ["claude", "codex", "omp"] as const)
+    expect(PROFILES[cli].refuse(opts)).toBe("cannot carry a blind test writer: its read confinement is not measured");
 });

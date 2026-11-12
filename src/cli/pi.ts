@@ -58,6 +58,13 @@ export const pi: CliProfile = {
   carriesPersona: true,
   // pi has no approval prompts, so `approvals` changes nothing. Readonly removes the two writing tools.  [S4]
   launch(seat, o) {
+    if (o.blind) return [
+      "pi", ...(seat.model ? ["--model", seat.model] : []), ...(seat.effort ? ["--thinking", seat.effort] : []),
+      "--offline", "--no-extensions", "-e", join(o.tree, "..", "port", "confine.ts"),
+      ...o.piExtensions.flatMap((p) => ["-e", p]),
+      "--no-mcp", "--no-skills", "--no-context-files", "--no-prompt-templates", "--no-themes",
+      "--tools", "read,grep,find,ls,edit,write",
+    ];
     return [
       "pi",
       ...(seat.model ? ["--model", seat.model] : []),

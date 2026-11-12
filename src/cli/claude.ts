@@ -33,7 +33,7 @@ export const claude: CliProfile = {
       ...(o.readonly ? ["--settings", JSON.stringify({ sandbox: { enabled: true, allowUnsandboxedCommands: false, filesystem: { allowWrite: [o.dir], denyWrite: [o.cwd] } } })] : []),
     ];
   },
-  refuse: () => null,
+  refuse: (o) => o.blind ? "cannot carry a blind test writer: its read confinement is not measured" : null,
   parse: (argv) => ({ model: flagValue(argv, ["--model"]), effort: asLevel(flagValue(argv, ["--effort"]), LEVELS) }),
   // shortcut: one ladder for every model; doctor's catalog would refine it per model once one exists.
   efforts: () => LEVELS,

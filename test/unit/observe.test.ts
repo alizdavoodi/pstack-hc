@@ -13,7 +13,7 @@ const codexSeat: ResolvedSeat = { cli: "codex", model: "gpt-6.1-sol", effort: "x
 const claudeSeat: ResolvedSeat = { cli: "claude", model: "opus", effort: "xhigh", family: "anthropic", via: "fallback" };
 const launch: Launch = {
   name: "c-1-t1" as ChildName, role: "arena runners" as RoleName, seat: codexSeat, attempt: 1, replaces: null, argv: ["codex"],
-  dir: "/s/c" as AbsPath, cwd: "/repo" as AbsPath, bin: "/b/pstack-hc" as AbsPath, readonly: false, isolate: null, persona: null,
+  dir: "/s/c" as AbsPath, cwd: "/repo" as AbsPath, bin: "/b/pstack-hc" as AbsPath, readonly: false, isolate: null, persona: null, blind: null,
   maySpawn: false, depth: 1, lifecycle: "retain", parent: "t1" as Terminal,
 };
 const files = (p: Partial<ChildFiles> = {}): ChildFiles => ({

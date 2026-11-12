@@ -1,4 +1,5 @@
 import { isAbsolute, join } from "node:path";
+import { homedir } from "node:os";
 import { parseRole, parseSeat, roleKind } from "./roles.ts";
 import type { Budget, RoleName, RolesFile, Seat } from "./roles.ts";
 
@@ -12,6 +13,7 @@ export type Lifecycle = "remove" | "retain";
 export type Config = {
   budget: Budget; approvals: "auto" | "full"; onDone: Lifecycle;
   onDoneByRole: ReadonlyMap<RoleName, Lifecycle>; roles: ReadonlyMap<RoleName, readonly Seat[]>;
+  blind: { piExtensions: readonly AbsPath[] };
 };
 
 /** Set by the Nix wrapper to `$out/share/pstack-hc`, which holds `pstack/` (with `roles.json`) and `port/`. */
@@ -46,7 +48,7 @@ export function configPath(env: Env): AbsPath {
 const BUDGETS: readonly Budget[] = ["unlimited", "large", "medium", "small"];
 const APPROVALS: readonly Config["approvals"][] = ["auto", "full"];
 const LIFECYCLES: readonly Lifecycle[] = ["remove", "retain"];
-const TOP_KEYS = ["budget", "approvals", "on_done", "on_done_by_role", "roles"];
+const TOP_KEYS = ["budget", "approvals", "on_done", "on_done_by_role", "roles", "blind"];
 
 /** Every problem becomes one line naming its key; all of them are thrown together. */
 export function parseConfig(toml: string, rf: RolesFile): Config {
@@ -74,6 +76,16 @@ export function parseConfig(toml: string, rf: RolesFile): Config {
   const budget = oneOf("budget", BUDGETS, "large");
   const approvals = oneOf("approvals", APPROVALS, "auto");
   const onDone = oneOf("on_done", LIFECYCLES, "retain");
+  const blind = table("blind");
+  for (const k of Object.keys(blind)) if (k !== "pi_extensions") errors.push(`blind.${k}: unknown key`);
+  const extensions = blind.pi_extensions ?? [];
+  const piExtensions: AbsPath[] = [];
+  if (!Array.isArray(extensions)) errors.push("blind.pi_extensions: want a path array");
+  else for (const p of extensions) {
+    const expanded = typeof p === "string" && p.startsWith("~/") ? join(homedir(), p.slice(2)) : p;
+    if (typeof expanded !== "string" || !isAbsolute(expanded) || /[\x00-\x1f]/.test(expanded)) errors.push("blind.pi_extensions: want absolute paths or ~/paths");
+    else piExtensions.push(parseAbsPath(expanded));
+  }
 
   const onDoneByRole = new Map<RoleName, Lifecycle>();
   for (const [k, v] of Object.entries(table("on_done_by_role"))) {
@@ -98,7 +110,7 @@ export function parseConfig(toml: string, rf: RolesFile): Config {
   }
 
   if (errors.length) throw new Error(errors.join("\n"));
-  return { budget, approvals, onDone, onDoneByRole, roles };
+  return { budget, approvals, onDone, onDoneByRole, roles, blind: { piExtensions } };
 }
 
 export async function loadConfig(env: Env, rf: RolesFile): Promise<Config> {
