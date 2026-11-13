@@ -20,7 +20,7 @@ export interface CliProfile {
   readonly apps: readonly string[]; // hc status.app: claude-code | codex | pi | omp (measured)
   readonly nativeSpawnTools: readonly string[]; // named in the block; launch() disables them where the CLI can  [S4]
   readonly carriesPersona: boolean; // launch() puts o.persona in the system prompt; otherwise the brief tells the child to read it
-  launch(seat: ResolvedSeat, o: LaunchOptions): string[];
+  launch(seat: ResolvedSeat, o: LaunchOptions): readonly string[];
   refuse(o: LaunchOptions): string | null; // a launch this CLI cannot carry out, said in one line, or null
   // `hc keys` words that answer its permission prompt: approve this one command, or every one for the rest of the session
   readonly approve?: { readonly once: readonly string[]; readonly session: readonly string[] };

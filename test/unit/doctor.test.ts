@@ -120,11 +120,13 @@ test("catalog parsers read pi's table and omp's JSON", () => {
   expect([...omp]).toEqual([["anthropic/claude-opus-5-5", ["low", "high"]], ["a/plain", []]]);
 });
 
-test("doctor refuses a test-writer seat on an unmeasured CLI, including inheritance from general", () => {
-  for (const roles of ['"test writer" = "omp:a/m low"', 'general = "omp:a/m low"\n"test writer" = "inherit-parent"', 'general = "omp:a/m low"']) {
+test("doctor accepts an omp test-writer seat and refuses an unmeasured CLI, including inheritance from general", () => {
+  for (const roles of ['"test writer" = "codex:a/m low"', 'general = "codex:a/m low"\n"test writer" = "inherit-parent"', 'general = "codex:a/m low"']) {
     writeFileSync(configFile, `[roles]\n${roles}\n`);
     const out = run("doctor").out;
     expect(out).toContain("FAIL  test writer:");
     if (!roles.includes("inherit-parent")) expect(out).toContain("cannot carry a blind test writer");
   }
+  writeFileSync(configFile, `[roles]\n"test writer" = "omp:a/m low"\n`);
+  expect(run("doctor").out).toContain("ok    test writer: omp carries blind launches");
 });

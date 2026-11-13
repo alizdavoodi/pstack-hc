@@ -492,7 +492,7 @@ export function refusal(seat: ResolvedSeat, cfg: Config, l: ArgvInput, g: Grants
   return why && `${seatText(seat)}: ${why}`;
 }
 
-function launchArgv(seat: ResolvedSeat, cfg: Config, l: ArgvInput, g: Grants): string[] {
+function launchArgv(seat: ResolvedSeat, cfg: Config, l: ArgvInput, g: Grants): readonly string[] {
   const why = refusal(seat, cfg, l, g);
   if (why) throw new Refused(`${why}. Name another --seat${l.isolate ? " or leave out --environment cloud" : ""}`);
   return PROFILES[seat.cli].launch(seat, launchOptions(cfg, l, g));

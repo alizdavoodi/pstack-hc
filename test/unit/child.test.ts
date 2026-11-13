@@ -222,10 +222,12 @@ test("test writer implies a fresh confined capsule and refuses incompatible flag
     expect(refusal({ ...args, flags: flags({ [flag]: value }) })).toContain("test writer refuses");
   for (const briefs of [[], ["/a", "/b"]] as AbsPath[][])
     expect(refusal({ ...args, briefs })).toBe("test writer needs exactly one task.json file");
-  for (const seat of [claude, codex, { ...pi, cli: "omp" } satisfies ResolvedSeat]) {
+  for (const seat of [claude, codex]) {
     expect(refusal({ ...args, seats: [seat] })).toContain("cannot carry a blind test writer");
     expect(() => respawnLaunch(l, seat, cfg, "/s/run" as AbsPath, grants)).toThrow("cannot carry a blind test writer");
   }
+  const ompWriter = one({ ...args, seats: [{ ...pi, cli: "omp" } satisfies ResolvedSeat] });
+  expect(ompWriter.cwd).toBe(ompWriter.blind!.capsule);
   const retry = respawnLaunch(l, pi, cfg, "/s/run" as AbsPath, grants);
   expect(retry.blind?.capsule).not.toBe(l.blind?.capsule);
   expect(retry.cwd).toBe(retry.blind!.capsule);

@@ -29,6 +29,13 @@ export const omp: CliProfile = {
   nativeSpawnTools: ["task"],
   carriesPersona: true,
   launch(seat, o) {
+    // Measured, omp 18.19.0: with this extension its file tools stay in the capsule. No shell tool, no home, no persona.
+    if (o.blind) return [
+      "omp", ...(seat.model ? [`--model=${seat.model}`] : []), ...(seat.effort ? [`--thinking=${seat.effort}`] : []),
+      "--no-extensions", "-e", join(o.tree, "..", "port", "confine.ts"),
+      "--no-skills", "--no-rules", "--no-context-files", "--no-lsp", "--no-title",
+      "--approval-mode=write", "--tools=read,grep,glob,edit,write",
+    ];
     return [
       "omp",
       ...(seat.model ? [`--model=${seat.model}`] : []),
@@ -41,7 +48,7 @@ export const omp: CliProfile = {
       ...(o.cwd === homedir() ? ["--allow-home"] : []),
     ];
   },
-  refuse: (o) => o.blind ? "cannot carry a blind test writer: its read confinement is not measured" : null,
+  refuse: () => null,
   // Measured, omp 18.18.8: the dialog lists Approve, Approve bash for this session, Deny, with the first selected.
   approve: { once: ["enter"], session: ["down", "enter"] },
   parse: (argv) => ({ model: flagValue(argv, ["--model"]), effort: asLevel(flagValue(argv, ["--thinking"]), LEVELS) }),
