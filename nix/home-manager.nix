@@ -20,7 +20,7 @@ in {
     # pstack's copies stay in the tree and every pstack skill reaches them by absolute path, so excluding one renames nothing.
     excludeSkills = lib.mkOption {
       type = lib.types.listOf lib.types.str;
-      default = [ "tdd" "teach" ];
+      default = [ ];
       description = "Skill names the operator already uses; these are not linked.";
     };
     folders = lib.mapAttrs (cli: dir: lib.mkOption {

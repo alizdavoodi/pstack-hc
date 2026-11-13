@@ -25,7 +25,7 @@ Add the flake to your home-manager flake and enable the module.
 }
 ```
 
-This puts `pstack-hc` on PATH and links one folder per pstack skill into `~/.claude/skills`, `~/.agents/skills` (read by pi and omp) and `~/.codex/skills`. `programs.pstack-hc.folders.claude`, `.agents` and `.codex` turn each folder off. `programs.pstack-hc.excludeSkills` defaults to `[ "tdd" "teach" ]`. Those names belong to skills you already have, so pstack's copies stay inside the tree, where pstack still reaches them by absolute path, and `/tdd` keeps running yours.
+This puts `pstack-hc` on PATH and links one folder per pstack skill into `~/.claude/skills`, `~/.agents/skills` (read by pi and omp) and `~/.codex/skills`. `programs.pstack-hc.folders.claude`, `.agents` and `.codex` turn each folder off. `programs.pstack-hc.excludeSkills` defaults to `[ ]`. Name a skill there when you already have your own by that name. pstack's copy then stays inside the tree, where pstack still reaches it by absolute path, and the slash command keeps running yours.
 
 ### Remove the other pstack installs first
 
@@ -40,10 +40,10 @@ FAIL  conflict: ~/.pi/agent/pstack-models.md exists
 
 Disable the plugin in Claude Code, remove the `pstack-pi` (or `pstack-claude`) package from pi, and delete the two rule files. The rule files configured upstream's model choices, which `config.toml` now replaces. A plain folder named like a pstack skill in one of the three skill folders is expected to make home-manager refuse to link over it, so move such a folder away too. That refusal is home-manager's usual behavior and was not tried here.
 
-`doctor` only warns about `tdd` and `teach`, since that overlap is intended.
+`doctor` only warns about an excluded name, since that overlap is intended.
 
 ```
-warn  skills ~/.claude/skills: 2 names are not pstack-hc's and shadow pstack's: tdd, teach
+warn  skills ~/.claude/skills: 1 names are not pstack-hc's and shadow pstack's: tdd
 ```
 
 ## First run
