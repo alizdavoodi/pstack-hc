@@ -1,6 +1,6 @@
 ## Test writer rules
 
-This capsule holds the spec, public declarations, example tests, support files and docs. `.pstack/manifest.json` lists the committed inputs.
+This capsule holds the spec, public declarations, example tests, support files and docs. `.pstack/manifest.json` lists the committed inputs. If the capsule holds AGENTS.md or CLAUDE.md, read it first for test conventions.
 
 Test only through the declarations. Take every expectation from the spec. Where the spec is silent, list questions in your report and do not guess.
 
