@@ -13,12 +13,14 @@ test("the measured extension confines every file tool and refuses every other to
   const saved = process.env.PSTACK_CAPSULE;
   process.env.PSTACK_CAPSULE = capsule;
   type Handler = (event: { toolName: string; input: { path?: unknown } }, ctx: { cwd: string }) => { block: true; reason: string } | undefined;
+  type InputHandler = (event: { text: string }) => { action: "transform"; text: string };
   let handler: Handler = () => { throw new Error("handler missing"); };
+  let input: InputHandler = () => { throw new Error("handler missing"); };
   try {
-    const ext = await import(join(import.meta.dir, "../../port/confine.ts")) as { default: (pi: { on: (name: string, h: Handler) => void }) => void };
-    ext.default({ on: (name, h) => { expect(name).toBe("tool_call"); handler = h; } });
+    const ext = await import(join(import.meta.dir, "../../port/confine.ts")) as { default: (pi: { on: (name: string, h: Handler | InputHandler) => void }) => void };
+    ext.default({ on: (name, h) => { if (name === "input") input = h as InputHandler; else handler = h as Handler; } });
     const call = (path: string, toolName = "read") => handler({ toolName, input: { path } }, { cwd: capsule });
-    for (const tool of ["read", "write", "edit", "grep", "find", "ls"]) {
+    for (const tool of ["read", "write", "edit", "grep", "find", "ls", "glob"]) {
       expect(call("spec.md", tool)).toBeUndefined();
       expect(call("tests/new/example.test.ts", tool)).toBeUndefined();
       for (const p of [join(root, "secret"), "../secret", "@../secret", "link", "~", "~/secret"])
@@ -26,6 +28,7 @@ test("the measured extension confines every file tool and refuses every other to
     }
     expect(call("@spec.md")).toBeUndefined();
     expect(call(".", "bash")?.reason).toBe("bash is not a test-writer tool");
+    expect(input({ text: "read @../secret" })).toEqual({ action: "transform", text: "read ＠../secret" });
   } finally {
     if (saved === undefined) delete process.env.PSTACK_CAPSULE; else process.env.PSTACK_CAPSULE = saved;
     rmSync(root, { recursive: true, force: true });

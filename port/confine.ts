@@ -3,7 +3,7 @@ import { realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 
-const FILE_TOOLS = new Set(["read", "write", "edit", "grep", "find", "ls"]);
+const FILE_TOOLS = new Set(["read", "write", "edit", "grep", "find", "ls", "glob"]);
 
 /** The real path of p, or of its deepest existing ancestor plus the rest, so a new file is judged by its real parent. */
 function real(p: string): string {
@@ -19,4 +19,6 @@ export default function (pi: ExtensionAPI) {
     const target = real(isAbsolute(p) ? p : resolve(ctx.cwd, p));
     if (target !== root && !target.startsWith(root + sep)) return { block: true, reason: `outside the capsule: ${p}` };
   });
+  // omp expands an @path mention in a typed message by reading that file itself, before any tool call; pi does not.
+  pi.on("input", (event) => ({ action: "transform", text: event.text.replaceAll("@", "＠") }));
 }
