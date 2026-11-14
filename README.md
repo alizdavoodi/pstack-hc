@@ -1,6 +1,6 @@
 # pstack-hc
 
-pstack-hc runs upstream [pstack](https://github.com/cursor/plugins) outside Cursor, with every subagent started as an `hc` terminal. The main agent can be Claude Code, Codex, pi or omp. A Nix build turns a pinned upstream revision into one skill tree that tells the model to spawn through `pstack-hc spawn` and collect through `pstack-hc collect` when pstack-hc tells it a child has news, and a TOML file decides which CLI and model each pstack role runs on.
+pstack-hc runs upstream [pstack](https://github.com/cursor/plugins) outside Cursor, with every subagent started as an `hc` terminal. The main agent can be Claude Code, Codex, pi, omp or opencode. A Nix build turns a pinned upstream revision into one skill tree that tells the model to spawn through `pstack-hc spawn` and collect through `pstack-hc collect` when pstack-hc tells it a child has news, and a TOML file decides which CLI and model each pstack role runs on.
 
 `DESIGN.md` explains how it works and why. `AGENTS.md` is for maintainers.
 
@@ -8,7 +8,7 @@ pstack-hc runs upstream [pstack](https://github.com/cursor/plugins) outside Curs
 
 - Nix with flakes. Nothing is installed any other way.
 - `hc` (herdr-core), with the main agent started inside an hc terminal. `pstack-hc` refuses to spawn anywhere else, because children are hc children of the agent that started them.
-- At least one of `claude`, `codex`, `pi`, `omp` on PATH.
+- At least one of `claude`, `codex`, `pi`, `omp`, `opencode` on PATH.
 - home-manager, to link the skills into each CLI's skill folder.
 
 ## Install
@@ -25,7 +25,7 @@ Add the flake to your home-manager flake and enable the module.
 }
 ```
 
-This puts `pstack-hc` on PATH and links one folder per pstack skill into `~/.claude/skills`, `~/.agents/skills` (read by pi and omp) and `~/.codex/skills`. `programs.pstack-hc.folders.claude`, `.agents` and `.codex` turn each folder off. `programs.pstack-hc.excludeSkills` defaults to `[ ]`. Name a skill there when you already have your own by that name. pstack's copy then stays inside the tree, where pstack still reaches it by absolute path, and the slash command keeps running yours.
+This puts `pstack-hc` on PATH and links one folder per pstack skill into `~/.claude/skills`, `~/.agents/skills` (read by pi, omp and opencode) and `~/.codex/skills`. `programs.pstack-hc.folders.claude`, `.agents` and `.codex` turn each folder off. `programs.pstack-hc.excludeSkills` defaults to `[ ]`. Name a skill there when you already have your own by that name. pstack's copy then stays inside the tree, where pstack still reaches it by absolute path, and the slash command keeps running yours.
 
 ### Remove the other pstack installs first
 
@@ -53,7 +53,7 @@ pstack-hc setup     # writes ~/.config/pstack-hc/config.toml from the CLIs and m
 pstack-hc doctor    # repeat until it prints no FAIL
 ```
 
-Then start the main agent in an hc terminal, for example `hc run claude` or a Herdr tab, and use pstack as upstream documents it: `/poteto-mode` in Claude Code, `$poteto-mode` in Codex, `/skill:poteto-mode` in pi and omp. `pstack-hc --skill` prints the manual the model follows.
+Then start the main agent in an hc terminal, for example `hc run claude` or a Herdr tab, and use pstack as upstream documents it: `/poteto-mode` in Claude Code, `$poteto-mode` in Codex, `/skill:poteto-mode` in pi and omp, `@poteto-mode` in opencode. `pstack-hc --skill` prints the manual the model follows.
 
 ## Config
 
@@ -94,6 +94,8 @@ Built on 2026-11-11. What has been checked:
 - The unit tests, the gates, and `nix build` at the pinned upstream revision pass.
 - The hermetic tests pass. They drive spawn, wait, collect, the watcher, done, retries, fallback, nudges, dialogs and the lifecycle against fake CLIs in a private hc core.
 - Real Claude Code children were run once each, with Claude Code as the main agent: retain and remove, a second round, readonly, a worktree, a granted grandchild and `--effort`. `bash verify/live.sh claude` repeats the core of that.
+
+- An opencode main agent ran poteto-mode's Feature playbook in ping mode, and one real opencode child ran a brief to `done PASS` (2026-11-14).
 
 What has never run:
 

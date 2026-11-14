@@ -20,7 +20,7 @@ on_done   = "retain"   # a child's terminal once its result is collected: retain
 [on_done_by_role]                     # per-role override
 "how explorer" = "remove"             # read-only explorers hold no state worth keeping
 
-# A seat is "<cli>:<model> [effort]" or "inherit-parent".  cli: claude | codex | pi | omp
+# A seat is "<cli>:<model> [effort]" or "inherit-parent".  cli: claude | codex | pi | omp | opencode
 # A list is a panel (one child per seat). "arena cross-judge pool" is a pool (one seat is picked).
 [roles]
 "feature, refactoring"   = "inherit-parent"

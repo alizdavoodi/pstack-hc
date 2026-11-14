@@ -154,7 +154,7 @@ Exit codes: 0 success, 1 refused (for example `done` without a report), 2 a usag
 pstack-hc spawn "test writer" task.json
 ```
 
-This role starts a confined writer. pi and omp can carry it; claude and codex refuse it, because their read confinement is not measured. Configure a pi or omp seat for `"test writer"` under `[roles]`. Provider extensions can be listed under `[blind]` as `pi_extensions = ["~/provider.ts"]`. Those files run as trusted code in pi's process, and only pi gets them. Doctor checks the writer's resolved seat and lists the extensions.
+This role starts a confined writer. pi and omp can carry it; claude, codex and opencode refuse it, because their read confinement is not measured. Configure a pi or omp seat for `"test writer"` under `[roles]`. Provider extensions can be listed under `[blind]` as `pi_extensions = ["~/provider.ts"]`. Those files run as trusted code in pi's process, and only pi gets them. Doctor checks the writer's resolved seat and lists the extensions.
 
 The task file is a JSON object with this shape.
 
@@ -177,7 +177,7 @@ Commit the spec and context first. Spawn resolves `base` once and copies only th
 
 The writer sees the spec, public declarations, examples, support and docs in a capsule with matching repo paths. It has file tools only and cannot read outside the capsule. The fixed brief requires expectations from the spec and questions where the spec is silent. It writes new tests under `dest`, writes `.pstack/report.md`, and ends its turn. It has no shell and does not run the done command.
 
-This role refuses the environment, readonly, may-spawn and subagent-type flags. It has no worktree or persona and cannot spawn. claude and codex refuse this role because their read confinement is unmeasured. A fallback must pass the same check.
+This role refuses the environment, readonly, may-spawn and subagent-type flags. It has no worktree or persona and cannot spawn. claude, codex and opencode refuse this role because their read confinement is unmeasured. A fallback must pass the same check.
 
 Collect or wait records the ended turn and fresh report as a done round. It copies the tests under `dest` to `<dir>/sealed/<dest>/`, and writes `<dir>/sealed.json` with the base, destination and SHA-256 of each file. The row adds `sealed=<dir>/sealed (<n> files)`. Changed inputs, symlinks, a changed manifest and new files outside `dest` are listed as ignored. The usual report path holds the writer's report. The writer's terminal follows `--retain` or `--remove` like any child's.
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Stand-in for claude, codex, pi and omp: the harness links each name to this file.
+# Stand-in for claude, codex, pi, omp and opencode: the harness links each name to this file.
 # It reports status through OSC 7501, which is what makes hc deliver a template's first message.
 # The script comes from $PSTACK_FAKE/dirs/<$PSTACK_HC_DIR with / as _>.mode, else $PSTACK_FAKE/<cli>.mode, else "ok".
 # Its first line is the mode; the rest of the file is the mode's argument.

@@ -23,7 +23,7 @@ test("a CLI's flags, paths and environment exist only in src/cli/", () => {
   const leaks = files.filter((f) => !inCli(f)).flatMap((f) => {
     const text = code(f);
     const flags = [...literals(text)].filter((x) => cliFlags.has(x) && !notTheCli.has(x));
-    const paths = [...text.matchAll(/[/"'~]\.(claude|codex|pi|omp|agents)\b|CODEX_\w+/g)].map((m) => m[0]);
+    const paths = [...text.matchAll(/[/"'~]\.(claude|codex|pi|omp|agents|config\/opencode|local\/share\/opencode)\b|CODEX_\w+/g)].map((m) => m[0]);
     return [...flags, ...paths].map((x) => `${f}: ${x}`);
   });
   expect(leaks).toEqual([]);

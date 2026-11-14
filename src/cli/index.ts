@@ -3,6 +3,7 @@ import type { Level, ResolvedSeat } from "../roles.ts";
 import { claude } from "./claude.ts";
 import { codex } from "./codex.ts";
 import { omp } from "./omp.ts";
+import { opencode } from "./opencode.ts";
 import { pi } from "./pi.ts";
 
 /** What a child is told to use, so a profile can grant exactly that: read `tree`, write `dir` (its state dir), write `templates`
@@ -17,7 +18,7 @@ export type LaunchOptions = {
 
 export interface CliProfile {
   readonly binary: string;
-  readonly apps: readonly string[]; // hc status.app: claude-code | codex | pi | omp (measured)
+  readonly apps: readonly string[]; // hc status.app: claude-code | codex | pi | omp | opencode (measured)
   readonly nativeSpawnTools: readonly string[]; // named in the block; launch() disables them where the CLI can  [S4]
   readonly carriesPersona: boolean; // launch() puts o.persona in the system prompt; otherwise the brief tells the child to read it
   launch(seat: ResolvedSeat, o: LaunchOptions): readonly string[];
@@ -34,4 +35,4 @@ export interface CliProfile {
   invoke(skill: string): string;
 }
 
-export const PROFILES = { claude, codex, pi, omp } as const;
+export const PROFILES = { claude, codex, pi, omp, opencode } as const;

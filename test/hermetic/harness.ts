@@ -20,7 +20,7 @@ export type FakeScript =
   | { m: "blind" }                // write a test and capsule report, without calling done
   | { m: "die"; msg: string };     // print `msg` and exit before reporting any status
 
-export const FAKE_CLIS = ["claude", "codex", "pi", "omp"] as const;
+export const FAKE_CLIS = ["claude", "codex", "pi", "omp", "opencode"] as const;
 
 export type Core = {
   root: string;             // the temp dir holding HOME, XDG_* and the fake bin dir
