@@ -9,8 +9,8 @@ import type { ResolvedSeat, RoleName } from "../../src/roles.ts";
 
 const fixture = (name: string) => Bun.file(`${import.meta.dir}/fixtures/core/${name}`).text();
 const report = "/s/c/report.md" as AbsPath;
-const codexSeat: ResolvedSeat = { cli: "codex", model: "gpt-6.1-sol", effort: "xhigh", family: "openai", via: "role" };
-const claudeSeat: ResolvedSeat = { cli: "claude", model: "opus", effort: "xhigh", family: "anthropic", via: "fallback" };
+const codexSeat: ResolvedSeat = { cli: "codex", model: "gpt-6.1-sol", effort: "xhigh", family: "openai", via: "role", pinned: true };
+const claudeSeat: ResolvedSeat = { cli: "claude", model: "opus", effort: "xhigh", family: "anthropic", via: "fallback", pinned: true };
 const launch: Launch = {
   name: "c-1-t1" as ChildName, role: "arena runners" as RoleName, seat: codexSeat, attempt: 1, replaces: null, argv: ["codex"],
   dir: "/s/c" as AbsPath, cwd: "/repo" as AbsPath, bin: "/b/pstack-hc" as AbsPath, readonly: false, isolate: null, persona: null, blind: null,

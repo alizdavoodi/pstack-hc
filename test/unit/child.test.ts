@@ -10,8 +10,8 @@ import type { HcTerminal, Terminal } from "../../src/hc.ts";
 import type { ResolvedSeat, RoleName } from "../../src/roles.ts";
 
 const contract = readFileSync(join(import.meta.dir, "..", "..", "port", "contract.md"), "utf8");
-const claude: ResolvedSeat = { cli: "claude", model: "opus", effort: "xhigh", family: "anthropic", via: "role" };
-const codex: ResolvedSeat = { cli: "codex", model: "gpt-6.1-sol", effort: "high", family: "openai", via: "role" };
+const claude: ResolvedSeat = { cli: "claude", model: "opus", effort: "xhigh", family: "anthropic", via: "role", pinned: true };
+const codex: ResolvedSeat = { cli: "codex", model: "gpt-6.1-sol", effort: "high", family: "openai", via: "role", pinned: true };
 const grants = { tree: "/nix/tree/pstack" as AbsPath, templates: "/cfg/herdr-core/templates" as AbsPath };
 const cfg: Config = { budget: "large", approvals: "auto", onDone: "retain", onDoneByRole: new Map([["how explorer" as RoleName, "remove"]]), roles: new Map(), blind: { piExtensions: [] } };
 const self = (labels: Record<string, string> = {}): HcTerminal =>

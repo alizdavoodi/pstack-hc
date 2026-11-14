@@ -38,7 +38,7 @@ export const COMMANDS: Readonly<Record<string, Command>> = {
       "--readonly": { kind: "bool", help: "the child may change no file but its report" },
       "--environment": { kind: ["cloud"], help: "cloud: work in a fresh git worktree under .pstack/worktrees/" },
       "--cloud-base-branch": { kind: "string", arg: "B", help: "base branch of that worktree" },
-      "--effort": { kind: "effort", arg: "±N|LEVEL", help: "step the seat's effort, or name a level" },
+      "--effort": { kind: "effort", arg: "±N|LEVEL", help: "step or set the effort when the role line names none" },
       "--seat": { kind: "string", arg: "S", help: "use this seat instead of the role's (swarm race arms)" },
       "--unlike": { kind: "string", arg: "CHILD|parent", help: "pick a seat from a different model family" },
       "--name": { kind: "string", arg: "N", help: "child name stem instead of the role" },

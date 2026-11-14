@@ -764,7 +764,8 @@ export async function spawnCommand(flags: SpawnFlags, env: Env, handoff?: SpawnH
   let ok = true;
   for (const r of results) {
     const l = r.launch;
-    const seat = seatText(l.seat) + (l.seat.via === "pool-pick" || l.seat.via === "unlike" ? ` (${l.seat.via})` : "");
+    const seat = seatText(l.seat) + (l.seat.via === "pool-pick" || l.seat.via === "unlike" ? ` (${l.seat.via})` : "")
+      + (flags.effort !== null && l.seat.pinned ? " (effort pinned by role; --effort ignored)" : "");
     const where = l.isolate ? [`cwd=${l.cwd}`] : [];
     if (!r.started) { ok = false; rows.push([l.name, "-", seat, ...where, `failed to launch: ${r.reason ?? "unknown"}`]); continue; }
     // hc still waits for it to become ready. The watcher or `wait` reports a dialog it finds, as for any blocked child.

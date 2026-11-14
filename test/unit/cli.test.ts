@@ -13,7 +13,7 @@ const git = { common: "/repo/.git" as AbsPath, gitdir: "/repo/.git/worktrees/c1"
 const signed = { ...git, signs: true };
 const o = (p: Partial<LaunchOptions>): LaunchOptions => ({ approvals: "auto", readonly: false, maySpawn: false, dir, cwd, tree, templates: null, git: null, persona: null, blind: null, piExtensions: [], ...p });
 const seat = (cli: ResolvedSeat["cli"], model: string | null, effort: ResolvedSeat["effort"]): ResolvedSeat =>
-  ({ cli, model, effort, family: PROFILES[cli].family(model), via: "role" });
+  ({ cli, model, effort, family: PROFILES[cli].family(model), via: "role", pinned: effort !== null });
 
 describe("golden launch argv", () => {
   const claude = seat("claude", "opus", "xhigh");

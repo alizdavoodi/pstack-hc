@@ -91,7 +91,7 @@ describe("resolve", () => {
 
   test("single: the role's seat, effort from the budget when the seat names none", () => {
     expect(resolve(role("judgment and prose"), "single", noFlags, c, claudeParent, null))
-      .toEqual([{ cli: "claude", model: "opus", effort: "xhigh", family: "anthropic", via: "role" }]);
+      .toEqual([{ cli: "claude", model: "opus", effort: "xhigh", family: "anthropic", via: "role", pinned: false }]);
   });
 
   test.each([
@@ -114,33 +114,33 @@ describe("resolve", () => {
   test("pool: one seat whose family differs from the one to avoid", () => {
     const [pick, ...rest] = resolve(role("arena cross-judge pool"), "pool", noFlags, c, claudeParent, "anthropic");
     expect(rest).toEqual([]);
-    expect(pick).toEqual({ cli: "codex", model: "gpt-6.1-sol", effort: "xhigh", family: "openai", via: "pool-pick" });
+    expect(pick).toEqual({ cli: "codex", model: "gpt-6.1-sol", effort: "xhigh", family: "openai", via: "pool-pick", pinned: true });
   });
 
   test("pool: the first seat when every family matches the one to avoid", () => {
     const same = cfg(`[roles]\n"arena cross-judge pool" = ["claude:opus xhigh", "claude:fable xhigh"]`);
     expect(resolve(role("arena cross-judge pool"), "pool", noFlags, same, claudeParent, "anthropic"))
-      .toEqual([{ cli: "claude", model: "opus", effort: "xhigh", family: "anthropic", via: "pool-pick" }]);
+      .toEqual([{ cli: "claude", model: "opus", effort: "xhigh", family: "anthropic", via: "pool-pick", pinned: true }]);
   });
 
   test("--seat replaces the role's seats", () => {
     expect(resolve(role("arena runners"), "panel", { ...noFlags, seat: "omp:anthropic/claude-opus-5-5 low" }, c, claudeParent, null))
-      .toEqual([{ cli: "omp", model: "anthropic/claude-opus-5-5", effort: "low", family: "anthropic", via: "seat-flag" }]);
+      .toEqual([{ cli: "omp", model: "anthropic/claude-opus-5-5", effort: "low", family: "anthropic", via: "seat-flag", pinned: true }]);
   });
 
   test("--unlike widens a single role with the fallback chain and picks another family", () => {
     expect(resolve(role("judgment and prose"), "single", { ...noFlags, unlike: true }, c, claudeParent, "anthropic"))
-      .toEqual([{ cli: "codex", model: "gpt-6.1-sol", effort: "high", family: "openai", via: "unlike" }]);
+      .toEqual([{ cli: "codex", model: "gpt-6.1-sol", effort: "high", family: "openai", via: "unlike", pinned: true }]);
   });
 
   test("inherit-parent reads the parent's own launch flags", () => {
     expect(resolve(role("general"), "single", noFlags, c, claudeParent, null))
-      .toEqual([{ cli: "claude", model: "opus", effort: "high", family: "anthropic", via: "role" }]);
+      .toEqual([{ cli: "claude", model: "opus", effort: "high", family: "anthropic", via: "role", pinned: false }]);
   });
 
   test("inherit-parent with a hand-started parent passes no model or effort", () => {
     expect(resolve(role("general"), "single", noFlags, c, { cli: "codex", argv: ["codex", "--no-daemon"] }, null))
-      .toEqual([{ cli: "codex", model: null, effort: null, family: "openai", via: "role" }]);
+      .toEqual([{ cli: "codex", model: null, effort: null, family: "openai", via: "role", pinned: false }]);
   });
 
   test("inherit-parent needs the parent's CLI", () => {
@@ -149,16 +149,16 @@ describe("resolve", () => {
 
   test("a role with no line falls to general", () => {
     const seats = resolve(role("arena runners"), "panel", noFlags, cfg(`[roles]\ngeneral = "pi:anthropic/claude-sonnet medium"`), claudeParent, null);
-    expect(seats).toEqual([{ cli: "pi", model: "anthropic/claude-sonnet", effort: "medium", family: "anthropic", via: "role" }]);
+    expect(seats).toEqual([{ cli: "pi", model: "anthropic/claude-sonnet", effort: "medium", family: "anthropic", via: "role", pinned: true }]);
   });
 
-  test("--effort steps from the seat and never changes the CLI or the model", () => {
+  test("--effort moves a seat that names no effort, leaves a pinned one, and never changes the CLI or the model", () => {
     const [up] = resolve(role("how explorer"), "single", { ...noFlags, effort: { step: 1 } }, c, claudeParent, null);
-    expect(up).toEqual({ cli: "pi", model: "openai-codex/gpt-6.1-sol", effort: "xhigh", family: "openai", via: "role" });
+    expect(up).toEqual({ cli: "pi", model: "openai-codex/gpt-6.1-sol", effort: "high", family: "openai", via: "role", pinned: true });
     const [inh] = resolve(role("general"), "single", { ...noFlags, effort: { step: 9 } }, c, claudeParent, null);
-    expect(inh).toEqual({ cli: "claude", model: "opus", effort: "max", family: "anthropic", via: "role" });
+    expect(inh).toEqual({ cli: "claude", model: "opus", effort: "max", family: "anthropic", via: "role", pinned: false });
     const [lvl] = resolve(role("fast"), "single", { ...noFlags, effort: { level: "off" } }, c, claudeParent, null);
-    expect(lvl!.effort).toBe("low");
+    expect(lvl).toEqual({ cli: "claude", model: "haiku", effort: "low", family: "anthropic", via: "role", pinned: true });
   });
 
   test("the fallback chain resolves in order", () => {

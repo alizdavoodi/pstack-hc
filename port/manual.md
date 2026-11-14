@@ -9,8 +9,9 @@
 - Spawn. Write the brief to a file, then run `pstack-hc spawn "<role>" <brief.md>`. The role is the role line the step
   names. In this skill: {{roles}}. Use `general` when a step names none and `fast` for "a fast,
   cheap model". A role with several models starts one child per model. Several brief files start one child per file.
-- Fields. Pass the skill's fields as flags with the same names: {{fields}}. Raise or lower reasoning effort with
-  `--effort +1` or `--effort -1`. Ignore model slugs, `-fast` and `pstack-models.mdc`.
+- Fields. Pass the skill's fields as flags with the same names: {{fields}}. A role line that names an effort pins it.
+  `--effort +1` or `--effort -1` moves only an effort the role line leaves out. Ignore model slugs, `-fast` and
+  `pstack-models.mdc`.
 - After spawning. `spawn` returns at once and ends with a `next:` line. Do what it says. Normally that is to end
   your turn, even where a step says to wait for its subagents. Before you end it, tell the user what you started
   and which step is waiting on which children. Never sleep, poll or loop for a child. The user can talk to you
@@ -48,7 +49,7 @@ next: end your turn or do other work. The message "pstack-hc: subagent news. Run
 
 The last line is the `next:` line, and it says how you hear back. A main agent hears through a watcher: `spawn` makes sure one plain hc terminal `pstack-watch-<your address>` runs beside your children. It delivers briefs, nudges, retries and falls back, and when a child has news and your turn has ended, it sends you the message the line quotes. A caller nothing wakes gets a `next:` line that names `pstack-hc wait` instead (see Wait).
 
-The name is the child's address for every later `hc` command. With `--environment cloud` the row also shows `cwd=<worktree>`. A row that says `failed to launch` names hc's or git's reason, or the last line on the screen of a child that exited before it took its brief, and `spawn` then exits 1.
+The name is the child's address for every later `hc` command. With `--environment cloud` the row also shows `cwd=<worktree>`. A seat whose role line names an effort is pinned, so a row where you passed `--effort` says `(effort pinned by role; --effort ignored)`. A row that says `failed to launch` names hc's or git's reason, or the last line on the screen of a child that exited before it took its brief, and `spawn` then exits 1.
 
 When `spawn` refuses, it prints one line starting `pstack-hc spawn: refused:` and exits 1. Nothing was started. Do what the line says: name a brief file, fix the role, or do the work yourself when you may not start subagents.
 
@@ -60,7 +61,7 @@ Flags. Each one copies a field name from the skill.
 - `--environment cloud`: the child works in its own git worktree under `.pstack/worktrees/`, on branch `pstack/<child>`. `--cloud-base-branch B` sets the branch it starts from.
 - `--subagent-type P`: the persona the skill names. `poteto-agent` and `comment-sicko` may start their own children. `generalPurpose` means no persona. Any other value is refused.
 - `--may-spawn`: let any other child start its own children. Readonly children never may, and nesting stops at depth 3.
-- `--effort +1`, `--effort -1`, or `--effort LEVEL`: move the reasoning effort. The model family never changes.
+- `--effort +1`, `--effort -1`, or `--effort LEVEL`: move the reasoning effort when the role line names none. A role line that names an effort pins it, and this flag is then ignored. The model family never changes.
 - `--seat S`: use this one seat instead of the role's, as `<cli>:<model> [effort]` or `inherit-parent`. For swarm race arms.
 - `--unlike CHILD` or `--unlike parent`: pick a seat whose model family differs from that child's or from yours.
 - `--name N`: name the children after `N` instead of the role.

@@ -27,7 +27,7 @@ const seat = (
   cli: ResolvedSeat["cli"],
   model: string | null,
   effort: ResolvedSeat["effort"],
-): ResolvedSeat => ({ cli, model, effort, family: null, via: "role" });
+): ResolvedSeat => ({ cli, model, effort, family: null, via: "role", pinned: effort !== null });
 
 function blindArgv(flags: readonly string[], launchTree: AbsPath = tree): string[] {
   return [

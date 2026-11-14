@@ -12,6 +12,7 @@ export type Seat = { kind: "inherit" } | { kind: "model"; cli: CliName; model: s
 export type ResolvedSeat = {
   cli: CliName; model: string | null; effort: Level | null; family: string | null;
   via: "role" | "seat-flag" | "pool-pick" | "unlike" | "fallback";
+  pinned: boolean; // the written seat named an effort, so --effort moves nothing
 };
 
 /** The level a budget gives a seat that names none (`target()` in the design). */
@@ -127,11 +128,11 @@ export function resolve(
       const own = p.parse(launchWords(parent.argv));
       // The parent's own effort, or none so the CLI keeps its default; --effort steps from the budget when it has none.
       const want = flags.effort ? step(own.effort ?? BUDGET_LEVEL[cfg.budget], flags.effort) : own.effort;
-      return { cli: parent.cli, model: own.model, effort: want && nearest(p.efforts(own.model), want), family: p.family(own.model), via: v };
+      return { cli: parent.cli, model: own.model, effort: want && nearest(p.efforts(own.model), want), family: p.family(own.model), via: v, pinned: false };
     }
     const p = PROFILES[s.cli];
-    const effort = nearest(p.efforts(s.model), step(s.effort ?? BUDGET_LEVEL[cfg.budget], flags.effort));
-    return { cli: s.cli, model: s.model, effort, family: p.family(s.model), via: v };
+    const effort = nearest(p.efforts(s.model), s.effort ?? step(BUDGET_LEVEL[cfg.budget], flags.effort));
+    return { cli: s.cli, model: s.model, effort, family: p.family(s.model), via: v, pinned: s.effort !== undefined };
   };
   if (kind !== "pool" && !flags.unlike) return written.map((s) => one(s, via));
   const pool = [...written.map((s) => one(s, via)), ...(flags.unlike ? (at("fallback") ?? []).map((s) => one(s, "fallback")) : [])];
