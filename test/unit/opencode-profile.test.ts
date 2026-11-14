@@ -64,13 +64,13 @@ describe("opencode profile facts", () => {
   test("uses the documented skill invocation and home-based instruction paths", () => {
     const home = homedir();
     expect(opencode.invoke("poteto-mode")).toBe("@poteto-mode");
-    expect(opencode.rules).toBe(`${home}/.config/opencode/AGENTS.md`);
-    expect(opencode.skills).toEqual([`${home}/.agents/skills`, `${home}/.config/opencode/skills`]);
+    expect(String(opencode.rules)).toBe(`${home}/.config/opencode/AGENTS.md`);
+    expect(opencode.skills.map(String)).toEqual([`${home}/.agents/skills`, `${home}/.config/opencode/skills`]);
   });
 
   test.each(["/repo", "/other/project", "/private/tmp/a.b", homedir()])(
     "transcripts for %s use the shared opencode data directory", (cwd) => {
-      expect(opencode.transcripts(cwd as AbsPath)).toBe(`${homedir()}/.local/share/opencode`);
+      expect(String(opencode.transcripts(cwd as AbsPath))).toBe(`${homedir()}/.local/share/opencode`);
     },
   );
 });
