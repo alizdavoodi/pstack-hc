@@ -120,7 +120,7 @@ describe("doctor checks live model efforts", () => {
 
   test("an unlisted model remains a model failure, not an effort warning", () => {
     const seat = `opencode:${glm} xhigh`;
-    const line = seatLine(runDoctor(seat, []), seat);
+    const line = seatLine(runDoctor(seat, [{ id: "other-model", providerID: "ollama-cloud", variants: [{ id: "high" }] }]), seat);
     expect(line).toStartWith("FAIL  seat ");
     expect(line).toEndWith(`opencode lists no model "${glm}"`);
   });
