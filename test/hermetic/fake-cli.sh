@@ -16,6 +16,7 @@
 #   die       print the argument and exit 1 before reporting any status, as a CLI that rejects its flags does
 #   eat       as dialog, then swallow the first message and, past hc's wait for a turn, run a turn of its own that ends
 #             idle, as codex did when its startup outlasted a dialog; then as run
+# `opencode api get /api/model`, its listing command, prints a fixed model catalog and exits instead of starting.
 cli=$(basename "$0")
 case $cli in claude) app=claude-code ;; *) app=$cli ;; esac
 case $cli in claude|codex) end=done ;; *) end=idle ;; esac
@@ -30,10 +31,16 @@ if [ -n "$spec" ]; then mode=$(head -n 1 "$spec"); arg=$(tail -n +2 "$spec"); fi
 log=$PSTACK_FAKE/log/${HC_TERMINAL_ID:-none}.txt
 mkdir -p "$PSTACK_FAKE/log"
 note() { printf '%s\n' "$*" >> "$log"; }
+note "argv: $*"
+[ -n "$OPENCODE_CONFIG_CONTENT" ] && note "config: $OPENCODE_CONFIG_CONTENT"
+# A listing command starts no session: opencode asks this for the levels each model offers.
+if [ "$cli" = opencode ] && [ "$1" = api ] && [ "$2" = get ] && [ "$3" = /api/model ]; then
+  printf '%s\n' '{"data":[{"id":"glm-5.3","providerID":"ollama-cloud","variants":[{"id":"low"},{"id":"high"},{"id":"max"}]}]}'
+  exit 0
+fi
 # msg travels base64-encoded in the record (measured against hc 0.1.20).
 st() { [ "$mode" = nostatus ] || printf "\033]7501;state=%s:app=%s%s%s\033\\" "$1" "$app" "${2:+:msg=$(printf %s "$2" | base64 | tr -d "\n")}" "${3:+:kind=$3}"; }
 
-note "argv: $*"
 echo "fake $cli up as ${HC_TERMINAL_ID:-none}, mode $mode"
 [ "$mode" = die ] && { printf '%s\n' "$arg"; exit 1; }
 if [ "$mode" = dialog ] || [ "$mode" = dialog2 ] || [ "$mode" = eat ]; then

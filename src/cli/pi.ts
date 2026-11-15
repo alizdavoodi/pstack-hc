@@ -35,10 +35,20 @@ export const sessionFolder = (cwd: string) => `--${cwd.replace(/^\//, "").replac
 
 export const PI_LEVELS: readonly Level[] = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
 
-/** Stdout of a listing command that starts no session; a non-zero exit throws with its stderr. */
-export async function output(argv: readonly string[]): Promise<string> {
-  const p = Bun.spawn([...argv], { stdout: "pipe", stderr: "pipe", stdin: "ignore" });
-  const [out, err, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
+/** Stdout of a listing command that starts no session; a non-zero exit throws with its stderr. `timeoutMs` ends the
+ *  process at the limit, and its wait with it: a service the command started can keep holding the pipe. */
+export async function output(argv: readonly string[], timeoutMs?: number): Promise<string> {
+  // `env` is explicit because Bun resolves the executable through the environment the process started with (measured),
+  // so a caller that puts a stand-in on PATH by changing process.env would otherwise reach the real CLI.
+  const p = Bun.spawn([...argv], {
+    env: process.env, stdout: "pipe", stderr: "pipe", stdin: "ignore", ...(timeoutMs === undefined ? {} : { timeout: timeoutMs }),
+  });
+  const read = Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
+  read.catch(() => undefined); // the limit abandons the read
+  const limit = timeoutMs === undefined ? null : new Promise<never>((_, reject) => {
+    setTimeout(() => reject(new Error(`${argv.join(" ")} did not exit within ${timeoutMs} ms`)), timeoutMs).unref();
+  });
+  const [out, err, code] = await (limit === null ? read : Promise.race([read, limit]));
   if (code !== 0) throw new Error(`${argv.join(" ")} exited ${code}: ${err.trim().split("\n")[0] ?? ""}`);
   return out;
 }

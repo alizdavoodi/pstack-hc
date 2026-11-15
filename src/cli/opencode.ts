@@ -67,8 +67,9 @@ export const opencode: CliProfile = {
     return hash < 0 ? { model, effort: null } : { model: model.slice(0, hash), effort: levelOf(model.slice(hash + 1)) };
   },
   efforts: () => PI_LEVELS,
+  liveEfforts: true,
   family: familyOf,
-  catalog: async () => parseOpencodeModels(await output(["opencode", "api", "get", "/api/model"])),
+  catalog: async (timeoutMs) => parseOpencodeModels(await output(["opencode", "api", "get", "/api/model"], timeoutMs)),
   // opencode keeps every session in one database, not in a folder named after the cwd.
   transcripts: () => join(homedir(), ".local", "share", "opencode") as AbsPath,
   get skills() { return [join(homedir(), ".agents", "skills"), join(homedir(), ".config", "opencode", "skills")] as AbsPath[]; },

@@ -8,6 +8,9 @@ export type CliName = keyof typeof PROFILES; // derived, never listed twice
 export type RoleName = string & { readonly __role: unique symbol }; // only parseRole() makes one
 export type RoleKind = "single" | "panel" | "pool" | "chain"; // pool: pick one. chain: fallback, never spawned.
 export type Seat = { kind: "inherit" } | { kind: "model"; cli: CliName; model: string; effort?: Level };
+/** The levels a model really offers, or null when unknown so the profile's efforts() applies. */
+export type Offered = (cli: CliName, model: string | null) => readonly Level[] | null;
+
 /** Everything decided. null means "pass no flag". */
 export type ResolvedSeat = {
   cli: CliName; model: string | null; effort: Level | null; family: string | null;
@@ -117,6 +120,7 @@ export function resolve(
   cfg: Config,
   parent: ParentSeat,
   avoid: string | null,
+  offered?: Offered,
 ): readonly ResolvedSeat[] {
   const at = (r: string) => cfg.roles.get(r as RoleName);
   const via: ResolvedSeat["via"] = kind === "chain" ? "fallback" : flags.seat ? "seat-flag" : "role";
@@ -126,12 +130,14 @@ export function resolve(
       if (!parent.cli) throw new Error("cannot tell which CLI you are; name a seat");
       const p = PROFILES[parent.cli];
       const own = p.parse(launchWords(parent.argv));
+      const levels = offered?.(parent.cli, own.model) ?? p.efforts(own.model);
       // The parent's own effort, or none so the CLI keeps its default; --effort steps from the budget when it has none.
       const want = flags.effort ? step(own.effort ?? BUDGET_LEVEL[cfg.budget], flags.effort) : own.effort;
-      return { cli: parent.cli, model: own.model, effort: want && nearest(p.efforts(own.model), want), family: p.family(own.model), via: v, pinned: false };
+      return { cli: parent.cli, model: own.model, effort: want && nearest(levels, want), family: p.family(own.model), via: v, pinned: false };
     }
     const p = PROFILES[s.cli];
-    const effort = nearest(p.efforts(s.model), s.effort ?? step(BUDGET_LEVEL[cfg.budget], flags.effort));
+    const levels = offered?.(s.cli, s.model) ?? p.efforts(s.model);
+    const effort = nearest(levels, s.effort ?? step(BUDGET_LEVEL[cfg.budget], flags.effort));
     return { cli: s.cli, model: s.model, effort, family: p.family(s.model), via: v, pinned: s.effort !== undefined };
   };
   if (kind !== "pool" && !flags.unlike) return written.map((s) => one(s, via));

@@ -120,7 +120,7 @@ export async function context(env: Env, began = Date.now(), owner?: HcTerminal):
   const port = await loadPort(env);
   const self = owner ?? await hc.self();
   return {
-    self, run: runDir(env, self), port, chain: fallbackChain(port.cfg, port.rf, parentSeat(self)),
+    self, run: runDir(env, self), port, chain: await fallbackChain(port.cfg, port.rf, parentSeat(self)),
     grants: { tree: port.pstack, templates: templateDir(env) },
     fits: (worstS) => began + (MAX_WAIT_S + GRACE_S) * 1000 - Date.now() >= worstS * 1000,
   };

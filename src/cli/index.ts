@@ -1,5 +1,5 @@
 import type { AbsPath, Config } from "../config.ts";
-import type { Level, ResolvedSeat } from "../roles.ts";
+import type { CliName, Level, Offered, ResolvedSeat } from "../roles.ts";
 import { claude } from "./claude.ts";
 import { codex } from "./codex.ts";
 import { omp } from "./omp.ts";
@@ -27,8 +27,9 @@ export interface CliProfile {
   readonly approve?: { readonly once: readonly string[]; readonly session: readonly string[] };
   parse(argv: readonly string[]): { model: string | null; effort: Level | null }; // for inherit-parent
   efforts(model: string | null): readonly Level[];
+  readonly liveEfforts?: true; // spawn narrows efforts() with catalog(): the levels the model really offers
   family(model: string | null): string | null;
-  catalog(): Promise<ReadonlyMap<string, readonly Level[]>>; // setup and doctor only
+  catalog(timeoutMs?: number): Promise<ReadonlyMap<string, readonly Level[]>>; // setup and doctor; spawn bounds a live read
   transcripts(cwd: AbsPath): AbsPath;
   readonly skills: readonly AbsPath[];
   readonly rules: AbsPath;
@@ -36,3 +37,12 @@ export interface CliProfile {
 }
 
 export const PROFILES = { claude, codex, pi, omp, opencode } as const;
+
+/** One `Offered` for resolve() from catalogs already read: a listed model gives its levels, and every other CLI or model
+ *  gives null so the profile's ladder applies. Doctor and spawn both build theirs here, so they cannot disagree. */
+export function offeredFrom(cats: ReadonlyMap<CliName, ReadonlyMap<string, readonly Level[]> | Error>): Offered {
+  return (cli, model) => {
+    const cat = cats.get(cli);
+    return model === null || cat === undefined || cat instanceof Error ? null : cat.get(model) ?? null;
+  };
+}

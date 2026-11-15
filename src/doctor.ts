@@ -1,9 +1,9 @@
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { PROFILES, type LaunchOptions } from "./cli/index.ts";
+import { PROFILES, offeredFrom, type LaunchOptions } from "./cli/index.ts";
 import { configPath, loadConfig, locate, type AbsPath, type Config, type Env, type Outcome } from "./config.ts";
 import { hc, NotInHc, type HcTerminal } from "./hc.ts";
-import { parseRole, parseRolesFile, parseSeat, PORT_ROLES, resolve, roleKind, type CliName, type Level, type ParentSeat, type RoleName, type RolesFile, type Seat } from "./roles.ts";
+import { BUDGET_LEVEL, nearest, parseRole, parseRolesFile, parseSeat, PORT_ROLES, resolve, roleKind, type CliName, type Level, type Offered, type ParentSeat, type RoleName, type RolesFile, type Seat } from "./roles.ts";
 import { cliOf } from "./where.ts";
 
 type Catalog = ReadonlyMap<string, readonly Level[]>;
@@ -118,10 +118,11 @@ function seatLines(cfg: Config, clis: Map<CliName, string>, cats: Map<CliName, C
     }
     const levels = cat.get(seat.model);
     if (!levels) return { level: "FAIL", text: `${at}: ${seat.cli} lists no model "${seat.model}"` };
-    if (seat.effort && !levels.includes(seat.effort)) {
-      return { level: "warn", text: `${at}: the model offers ${levels.join(" | ") || "no effort"}; ${seat.effort} becomes the nearest` };
-    }
-    return { level: "ok", text: `${at}: listed by ${seat.cli}` };
+    // A live-efforts CLI is checked at the level the seat asks for: its written effort, or the budget's when it names none.
+    const want = seat.effort ?? (PROFILES[seat.cli].liveEfforts ? BUDGET_LEVEL[cfg.budget] : null);
+    if (want === null || levels.includes(want)) return { level: "ok", text: `${at}: listed by ${seat.cli}` };
+    const clamped = nearest(levels, want);
+    return { level: "warn", text: `${at}: the model offers ${levels.join(" | ") || "no effort"}; ${want} ${clamped === null ? "is left out" : `becomes ${clamped}`}` };
   });
 }
 
@@ -170,12 +171,12 @@ function collisionLines(tree: string): Line[] {
   });
 }
 
-function roleTable(rf: RolesFile, cfg: Config, parent: ParentSeat): string[] {
+function roleTable(rf: RolesFile, cfg: Config, parent: ParentSeat, offered: Offered): string[] {
   const roles = [...rf.roles.map((r) => r.name), ...Object.keys(PORT_ROLES)].map((r) => parseRole(r, rf));
   const width = Math.max(...roles.map((r) => r.length));
   const shown = (role: RoleName, s: Seat) => {
     try {
-      const [r] = resolve(role, "single", { seat: seatText(s), unlike: false, effort: null }, cfg, parent, null);
+      const [r] = resolve(role, "single", { seat: seatText(s), unlike: false, effort: null }, cfg, parent, null, offered);
       return `${r!.cli}:${r!.model ?? "(its default)"}${r!.effort ? ` ${r!.effort}` : ""}${s.kind === "inherit" ? " (inherit-parent)" : ""}`;
     } catch {
       return seatText(s);
@@ -210,7 +211,8 @@ export async function doctor(env: Env): Promise<Outcome> {
       const cwd = process.cwd() as AbsPath;
       const child: LaunchOptions = { approvals: cfg.approvals, readonly: false, maySpawn: false, dir: cwd, cwd, tree: loc.pstack, templates: null, git: null, persona: null,
         blind: null, piExtensions: cfg.blind.piExtensions };
-      lines.push(...seatLines(cfg, clis, await catalogs(used), child));
+      const cats = await catalogs(used);
+      lines.push(...seatLines(cfg, clis, cats, child));
       for (const ext of cfg.blind.piExtensions) lines.push({ level: existsSync(ext) ? "warn" : "FAIL", text: `blind provider extension (trusted code): ${ext}${existsSync(ext) ? "" : " is missing"}` });
       const parent: ParentSeat = self instanceof Error ? { cli: null, argv: [] } : { cli: cliOf(self), argv: self.argv };
       try {
@@ -220,7 +222,7 @@ export async function doctor(env: Env): Promise<Outcome> {
       } catch (e) {
         lines.push({ level: "FAIL", text: `test writer: ${(e as Error).message}` });
       }
-      table = [`roles (budget ${cfg.budget}, inherit-parent as ${parent.cli ?? "no calling CLI"}):`, ...roleTable(rf, cfg, parent)];
+      table = [`roles (budget ${cfg.budget}, inherit-parent as ${parent.cli ?? "no calling CLI"}):`, ...roleTable(rf, cfg, parent, offeredFrom(cats))];
     } catch (e) {
       lines.push(...(e as Error).message.split("\n").map((t): Line => ({ level: "FAIL", text: `config: ${t}` })));
     }

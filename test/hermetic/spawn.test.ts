@@ -30,6 +30,14 @@ test("a child is the caller's hc child, with its labels and the planned launch l
   expect(out.text).toMatch(new RegExp(`^${name}\\s+${t!.address}\\s+claude:opus xhigh\\s+started$`));
 }, 60_000);
 
+test("an opencode seat runs at the highest level its model offers", async () => {
+  const out = await spawnCommand(spawnFlags("general", [writeBrief(core().root)], { seat: "opencode:ollama-cloud/glm-5.3 xhigh", name: "opc" }), process.env);
+  expect(out.code, out.text).toBe(0);
+  const t = await hc.get(parseChildName(`opc-1-${core().parent}`));
+  // The fake's own record of the launch: its catalog offers low, high and max, so the written xhigh becomes high.
+  expect(core().log(t!.address)).toContain(`"model":"ollama-cloud/glm-5.3#high"`);
+}, 60_000);
+
 test("a persona's agent file reaches the child's launch line as a system-prompt flag", async () => {
   const out = await spawnCommand(spawnFlags("general", [writeBrief(core().root)], { subagentType: "comment-sicko" }), process.env);
   expect(out.code, out.text).toBe(0);

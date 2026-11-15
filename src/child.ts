@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { appendFile, copyFile, link, lstat, mkdir, mkdtemp, readdir, readFile, rename, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, resolve as resolvePath } from "node:path";
 import { insideSandbox } from "./cli/codex.ts";
-import { PROFILES } from "./cli/index.ts";
+import { PROFILES, offeredFrom } from "./cli/index.ts";
 import type { CliProfile, LaunchOptions } from "./cli/index.ts";
 import { lifecycleFor, loadConfig, locate, parseAbsPath } from "./config.ts";
 import type { AbsPath, Config, Env, Lifecycle, Outcome } from "./config.ts";
@@ -11,7 +11,7 @@ import type { HcTerminal, Terminal } from "./hc.ts";
 import { lastLine, observe, permissionAsk, VERDICTS } from "./observe.ts";
 import type { ChildState, Verdict } from "./observe.ts";
 import { launchWords, parseRole, parseRolesFile, resolve, roleKind } from "./roles.ts";
-import type { CliName, EffortFlag, ParentSeat, ResolvedSeat, RoleName, RolesFile } from "./roles.ts";
+import type { CliName, EffortFlag, Level, Offered, ParentSeat, ResolvedSeat, RoleName, RolesFile } from "./roles.ts";
 import type { CapsuleFile, RelPath, TestTask } from "./test-task.ts";
 import { parseTestTask } from "./test-task.ts";
 
@@ -673,10 +673,30 @@ export function familyOfParent(p: ParentSeat): string | null {
   return prof.family(prof.parse(launchWords(p.argv)).model);
 }
 
+/** The limit on a live catalog read: past it the CLI is ended and the seat keeps its profile's ladder. */
+const LIVE_CATALOG_MS = 3000;
+
+/** The levels the catalog lists, as resolve() wants them, or null when no seat needs one or none could be read.
+ *  Only a `liveEfforts` CLI is asked, because `opencode api` may start opencode's background service. */
+async function liveOffered(seats: readonly ResolvedSeat[]): Promise<Offered | null> {
+  const clis = [...new Set(seats.map((s) => s.cli))].filter((c) => PROFILES[c].liveEfforts);
+  if (clis.length === 0) return null;
+  const cats = new Map<CliName, ReadonlyMap<string, readonly Level[]>>();
+  await Promise.all(clis.map(async (c) => {
+    // A read that failed or timed out leaves no catalog, so the profile's ladder applies as it did in the first resolution.
+    const cat = await PROFILES[c].catalog(LIVE_CATALOG_MS).catch(() => null);
+    if (cat) cats.set(c, cat);
+  }));
+  return cats.size === 0 ? null : offeredFrom(cats);
+}
+
 /** Fallback seats in order, as `wait` hands them to nextAction. */
-export function fallbackChain(cfg: Config, rf: RolesFile, parent: ParentSeat): readonly ResolvedSeat[] {
+export async function fallbackChain(cfg: Config, rf: RolesFile, parent: ParentSeat): Promise<readonly ResolvedSeat[]> {
+  const at = (offered?: Offered) => resolve(parseRole("fallback", rf), "chain", { seat: null, unlike: false, effort: null }, cfg, parent, null, offered);
   try {
-    return resolve(parseRole("fallback", rf), "chain", { seat: null, unlike: false, effort: null }, cfg, parent, null);
+    const first = at();
+    const live = await liveOffered(first);
+    return live ? at(live) : first;
   } catch {
     return []; // an inherit-parent seat under a parent of unknown CLI: no fallback rather than no wait
   }
@@ -730,7 +750,11 @@ export async function spawnCommand(flags: SpawnFlags, env: Env, handoff?: SpawnH
     const avoid = flags.unlike && flags.unlike !== "parent"
       ? (await readLaunch(childDir(run, parseChildName(flags.unlike))).catch(() => { throw new Refused(`--unlike ${flags.unlike}: no such child of yours`); })).seat.family
       : flags.unlike === "parent" || kind === "pool" ? familyOfParent(parent) : null;
-    const seats = resolve(role, kind, { seat: flags.seat, unlike: flags.unlike !== null, effort: flags.effort }, port.cfg, parent, avoid);
+    const seatsAt = (offered?: Offered) =>
+      resolve(role, kind, { seat: flags.seat, unlike: flags.unlike !== null, effort: flags.effort }, port.cfg, parent, avoid, offered);
+    const first = seatsAt();
+    const live = await liveOffered(first);
+    const seats = live ? seatsAt(live) : first;
     const repo = flags.environment === "cloud" || role === "test writer" ? await gitRepo(cwd) : null;
     if (role === "test writer" && !repo) throw new Refused("test writer needs a git repository");
     const blind = role === "test writer" && repo ? await prepareCapsule(repo.repo, parseTestTask(texts[0]!)) : null;
