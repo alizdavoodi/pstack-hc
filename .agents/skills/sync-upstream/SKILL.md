@@ -31,7 +31,7 @@ The target is the sha the operator named. Else run `git ls-remote https://github
 nix build -L --override-input upstream github:cursor/plugins/<target> 2>&1 | grep -E 'FAIL|terms '
 ```
 
-Each `FAIL` line ends with `… <the port to make>`. Make that port, then rerun. Repeat until the build prints the census line (`terms …, skills …, roles …`) and no `FAIL`.
+Each `FAIL` line ends with `… <the port to make>`. Make that port, then rerun. G2, G3 and G6 stop the build before the later gates run, so more `FAIL` lines can appear once those clear. Repeat until the build prints the census line (`terms …, skills …, roles …`) and no `FAIL`.
 
 | Gate | Port |
 | --- | --- |
@@ -48,7 +48,7 @@ Each `FAIL` line ends with `… <the port to make>`. Make that port, then rerun.
 ## 4. Read what changed
 
 ```sh
-new=$(nix eval --impure --raw --override-input upstream github:cursor/plugins/<target> --expr '(builtins.getFlake (toString ./.)).inputs.upstream.outPath')
+new=$(nix eval --impure --raw --expr '(builtins.fetchTree "github:cursor/plugins/<target>").outPath')
 diff -ru "$old/pstack" "$new/pstack" > .pstack/upstream.diff; wc -l .pstack/upstream.diff
 ```
 
@@ -67,7 +67,7 @@ Every command must pass. Commit `flake.lock` together with every port as one com
 
 ## 6. Report
 
-- The role diff, from setup-pstack step 5: `diff <(sed -n '/^### 5\./,/^### 6\./p' "$old/pstack/skills/setup-pstack/SKILL.md") <(sed -n '/^### 5\./,/^### 6\./p' "$new/pstack/skills/setup-pstack/SKILL.md")`. Name every added, removed or renamed role and whether its kind changed. The operator edits `~/.config/pstack-hc/config.toml` for these.
+- The role diff, from setup-pstack step 5: `diff <(sed -n '/^### 5\./,/^### 6\./p' "$old/pstack/skills/setup-pstack/SKILL.md") <(sed -n '/^### 5\./,/^### 6\./p' "$new/pstack/skills/setup-pstack/SKILL.md")`. Name every added, removed or renamed role and whether its kind changed. The operator edits `~/.config/pstack-hc/config.toml` for these. A removed role fails every `pstack-hc` command until its lines are gone from `[roles]` and `[on_done_by_role]`, so say which lines to delete. Also remove it from the `setup` template in `src/doctor.ts` and its copy in `DESIGN.md`.
 - New skills: `comm -13 <(ls "$old/pstack/skills") <(ls "$new/pstack/skills")`.
 - New name collisions: run `pstack-hc doctor` after the operator rebuilds, and quote its `skills …` lines. A new skill whose name the operator already uses needs a new `excludeSkills` entry in their home-manager config.
 - Each gate that fired and the port that cleared it.
