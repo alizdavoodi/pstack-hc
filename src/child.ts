@@ -424,7 +424,8 @@ export function seatText(s: ResolvedSeat): string {
 
 /** The child's whole system prompt: a dedicated role's own file, else the persona's agent file; null when it has none. */
 export function systemPrompt(l: Pick<Launch, "role" | "persona">, tree: AbsPath): AbsPath | null {
-  if (l.role === "test deduplicator") return join(tree, "..", "port", "agents", "test-deduplicator.md") as AbsPath;
+  const own = DEDICATED_ROLES[l.role]?.prompt;
+  if (own) return join(tree, "..", "port", "agents", `${own}.md`) as AbsPath;
   return l.persona && join(tree, "agents", `${l.persona}.md`) as AbsPath;
 }
 
@@ -454,11 +455,11 @@ export function composeBrief(contract: string, l: Launch, pstack: AbsPath, task:
 
 // Planning.
 
-/** Port roles that carry a fixed system prompt of their own: the flags `plan` refuses for them, and whether they always get a
- *  worktree. The test writer's prompt rides in its launch line, because its CLIs always carry it there. */
-const DEDICATED_ROLES: Readonly<Record<string, { refuses: readonly string[]; isolate: boolean }>> = {
-  "test writer": { refuses: ["--environment cloud", "--readonly", "--may-spawn", "--subagent-type"], isolate: false },
-  "test deduplicator": { refuses: ["--readonly", "--may-spawn", "--subagent-type"], isolate: true },
+/** Port roles that carry a fixed system prompt of their own, `port/agents/<prompt>.md`: the flags `plan` refuses for them, and
+ *  whether they always get a worktree. The test writer's prompt is null here because its blind launch line carries it. */
+const DEDICATED_ROLES: Readonly<Record<string, { prompt: string | null; refuses: readonly string[]; isolate: boolean }>> = {
+  "test writer": { prompt: null, refuses: ["--environment cloud", "--readonly", "--may-spawn", "--subagent-type"], isolate: false },
+  "test deduplicator": { prompt: "test-deduplicator", refuses: ["--readonly", "--may-spawn", "--subagent-type"], isolate: true },
 };
 
 export type PlanInput = {
