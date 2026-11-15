@@ -15,7 +15,7 @@ const codex: ResolvedSeat = { cli: "codex", model: "gpt-6.1-sol", effort: "high"
 const grants = { tree: "/nix/tree/pstack" as AbsPath, templates: "/cfg/herdr-core/templates" as AbsPath };
 const cfg: Config = { budget: "large", approvals: "auto", onDone: "retain", onDoneByRole: new Map([["how explorer" as RoleName, "remove"]]), roles: new Map(), blind: { piExtensions: [] } };
 const self = (labels: Record<string, string> = {}): HcTerminal =>
-  ({ address: "t1s3" as Terminal, name: "main", live: true, status: null, turn: 0, parent: null, labels, argv: [], firstSent: true, created: 1 });
+  ({ address: "t1s3" as Terminal, name: "main", live: true, status: null, turn: 0, parent: null, labels, argv: [], firstSent: true, created: 1, session: null });
 const flags = (p: Partial<SpawnFlags> = {}): SpawnFlags => ({ role: "general", briefs: ["b.md"], subagentType: null, readonly: false,
   environment: null, cloudBaseBranch: null, effort: null, seat: null, unlike: null, name: null, maySpawn: false, lifecycle: null, ...p });
 const input = (p: Partial<PlanInput> = {}): PlanInput => ({ self: self(), role: "general" as RoleName, seats: [claude], briefs: ["/b/1.md" as AbsPath],

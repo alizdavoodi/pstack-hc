@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { locate } from "./config.ts";
 import type { ChildFiles, ChildName, Grants, Launch } from "./child.ts";
 import type { AbsPath, Config, Env, Outcome } from "./config.ts";
-import { hc, HcError, LAUNCH_WAIT_S, templateDir } from "./hc.ts";
+import { hc, HcError, LAUNCH_WAIT_S, parseTerminal, sessionKey, templateDir } from "./hc.ts";
 import type { HcTerminal, Terminal } from "./hc.ts";
 import { BLIND_NUDGE, collectRound, HAND, newsKey, NUDGE, nextAction, observe } from "./observe.ts";
 import type { ChildState, Hand } from "./observe.ts";
@@ -28,17 +28,17 @@ const SCREEN_LINES = 40;
 /** How often a block looks for a new done marker. */
 const MARKER_POLL_MS = 250;
 
-/** Blocks for news of `of`'s children (the caller's by default) until hc reports one, `timeoutS` passes, or a done marker
- *  not in `seen` appears under `run`. `done` never calls hc and a child writes its marker seconds before its turn ends, so
+/** Blocks for news of `of`'s children (the caller's by default) until hc reports one, `timeoutS` passes, `closed` holds, or a
+ *  done marker not in `seen` appears under `run`. `done` never calls hc and a child writes its marker seconds before its turn ends, so
  *  hc alone would leave the marker to the next check-in. `seen` is taken before the pass, so a marker written during it
  *  also wakes. The hc wait starts before the first await, so a send made after the call is reported to it. */
-async function block(run: AbsPath, seen: ReadonlySet<string>, timeoutS: number, of?: Terminal) {
+async function block(run: AbsPath, seen: ReadonlySet<string>, timeoutS: number, of?: Terminal, closed?: () => boolean) {
   const stop = new AbortController();
   const news = hc.waitChildren(timeoutS, of, stop.signal);
   for (;;) {
     const r = await Promise.race([news, Bun.sleep(MARKER_POLL_MS).then(() => null)]);
     if (r) return r;
-    if ([...await doneMarkers(run)].some((m) => !seen.has(m))) {
+    if (closed?.() || [...await doneMarkers(run)].some((m) => !seen.has(m))) {
       stop.abort();
       return news;
     }
@@ -339,6 +339,7 @@ const WATCH_ENV = ["HOME", "PATH", "XDG_CONFIG_HOME", "XDG_STATE_HOME", "PSTACK_
 async function ensureWatcher(self: HcTerminal, bin: AbsPath, env: Env): Promise<boolean> {
   if (env.PSTACK_HC_DIR) return false;
   if ((await watchers(self)).length) return true;
+  if (await adopt(self)) return true;
   const fwd = Object.fromEntries(WATCH_ENV.flatMap((k) => (env[k] ? [[k, env[k]!]] : [])));
   try {
     await hc.daemon({ name: `pstack-watch-${self.address}`, labels: watchLabels(self), env: fwd, command: [bin, "watch", self.address] });
@@ -347,6 +348,17 @@ async function ensureWatcher(self: HcTerminal, bin: AbsPath, env: Env): Promise<
     if (e instanceof HcError) return false;
     throw e;
   }
+}
+
+/** The watcher of an agent that closed in this terminal stays, idle and holding its name, because ending it would type an
+ *  exit note at the shell prompt (measured). The next agent here takes it over by relabeling it. */
+async function adopt(self: HcTerminal): Promise<boolean> {
+  if (self.session === null) return false;
+  const w = await hc.get(parseTerminal(`pstack-watch-${self.address}`));
+  const was = Number(w?.labels["pstack.session"]);
+  if (!w?.live || w.parent !== self.address || !(was > 1) || running(was)) return false;
+  await hc.label(w.address, watchLabels(self));
+  return true;
 }
 
 export type Handoff = { ping: boolean; next: string };
@@ -371,24 +383,59 @@ async function pingText(env: Env): Promise<string> {
   return text;
 }
 
-/** The label a watcher carries: the main agent's address and creation time, since addresses are reused. */
-export const watchLabels = (main: HcTerminal) => ({ "pstack.watch": `${main.address}-${main.created}` });
+/** The labels a watcher carries: the main agent's session key, and the session pid it watches for when known. */
+export const watchLabels = (main: HcTerminal): Record<string, string> =>
+  ({ "pstack.watch": sessionKey(main), ...(main.session === null ? {} : { "pstack.session": String(main.session) }) });
+
+/** Signal 0 checks a pid without touching it. EPERM means it runs as someone else. */
+function running(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === "EPERM";
+  }
+}
+
+/** The agent closed while its terminal, a shell, lives on, and hc ends children only with the terminal's own program. */
+async function endChildren(run: AbsPath, main: Terminal): Promise<void> {
+  for (const name of await listChildren(run)) {
+    const t = await hc.get(name);
+    if (t?.parent === main && t.labels["pstack.dir"] === childDir(run, name)) await hc.end(t.address);
+  }
+}
 
 /** `pstack-hc watch <main>`: the tool hand for a main agent's children while nobody waits. Prints no row and collects
- *  nothing. Pings the main agent once per batch of news. Returns when the main agent is gone or an older watcher runs. */
+ *  nothing. Pings the main agent once per batch of news. Ends the children of an agent that closed, then idles until
+ *  the next agent in the terminal relabels it. Returns when the terminal is gone or an older watcher runs. */
 export async function watch(main: Terminal, env: Env): Promise<Outcome> {
   const first = await hc.get(main);
   if (!first?.live) return { code: 0, text: `watch: ${main} is gone` };
-  const ctx = { ...(await context(env, Date.now(), first)), fits: () => true };
+  const me = process.env.HC_TERMINAL_ID ? parseTerminal(process.env.HC_TERMINAL_ID) : null;
   const text = await pingText(env);
-  const me = process.env.HC_TERMINAL_ID ?? null;
+  let ctx = null as Ctx | null;
+  let swept = false;
   // An error ends the watcher on purpose: hc then types its exit note into the main agent, whose `collect` runs the same
   // pass(), shows the fault, and starts a new watcher.
   for (;;) {
     const owner = await hc.get(main);
     if (!owner?.live || owner.created !== first.created) return { code: 0, text: `watch: ${main} is gone` };
-    const peers = (await hc.ls(`pstack.watch=${watchLabels(first)["pstack.watch"]}`)).filter((t) => t.live && t.address !== me);
-    const mine = me ? await hc.get(me as Terminal) : null;
+    const mine = me ? await hc.get(me) : null;
+    // The session comes from this watcher's label, because only the main agent can tell which process it is.
+    const label = mine?.labels["pstack.session"];
+    const session = label ? Number(label) : null;
+    if (ctx?.self.session !== session) {
+      ctx = { ...(await context(env, Date.now(), { ...first, session })), fits: () => true };
+      swept = false;
+    }
+    const closed = () => session !== null && !running(session);
+    if (closed()) {
+      if (!swept) await endChildren(ctx.run, main);
+      swept = true;
+      await Bun.sleep(CHECK_IN_S * 1000);
+      continue;
+    }
+    const peers = (await hc.ls(`pstack.watch=${watchLabels(ctx.self)["pstack.watch"]}`)).filter((t) => t.live && t.address !== me);
     if (mine && peers.some((t) => t.created < mine.created || (t.created === mine.created && t.address < mine.address)))
       return { code: 0, text: `watch: an older watcher runs for ${main}` };
     const seen = await doneMarkers(ctx.run);
@@ -400,7 +447,7 @@ export async function watch(main: Terminal, env: Env): Promise<Outcome> {
     const state = owner.status?.state;
     const held = p.fresh.length > 0 && (state === "working" || state === "blocked");
     // hc reports a turn started with `hc send` only to a wait already running, so sends go out after it starts.
-    const news = block(ctx.run, seen, p.blocked || p.fresh.length ? BLOCKED_POLL_S : CHECK_IN_S, main);
+    const news = block(ctx.run, seen, p.blocked || p.fresh.length ? BLOCKED_POLL_S : CHECK_IN_S, main, closed);
     // Awaited together so a throw in the sends still leaves `news` handled.
     await Promise.all([news, (async () => {
       await Promise.all(p.sends.map((x) => x.run()));

@@ -8,11 +8,12 @@ const read = (f: string) => readFileSync(join(SRC, f), "utf8");
 const code = (f: string) => read(f).replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "");
 const inCli = (f: string) => f.startsWith("cli/");
 
-test("only hc.ts runs hc, only child.ts runs git, and only the profiles run a CLI's listing command", () => {
+test("only hc.ts runs hc and ps, only child.ts runs git, and only the profiles run a CLI's listing command", () => {
   const spawns = files.flatMap((f) => [...read(f).matchAll(/(?:Bun\.spawn(?:Sync)?|child_process|execSync|execFile)\s*\(?\s*(\[[^\]]*)?/g)].map((m) => `${f}: ${m[1] ?? m[0]}`));
   // pi.ts holds output(), which pi and omp use for `pi --list-models` and `omp models --json`: a CLI's own listing command is a
   // CLI fact like its flags, starts no session, and runs only from setup and doctor.
-  expect(spawns).toEqual(['child.ts: ["git", ...args', 'cli/pi.ts: [...argv', 'hc.ts: ["hc", ...args']);
+  // hc.ts runs `ps` once per hc.self() to check that hc's foreground job is the caller's own agent session.
+  expect(spawns).toEqual(['child.ts: ["git", ...args', 'cli/pi.ts: [...argv', 'hc.ts: ["ps", "-A", "-o", "pid=,ppid="', 'hc.ts: ["hc", ...args']);
 });
 
 test("a CLI's flags, paths and environment exist only in src/cli/", () => {

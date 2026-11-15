@@ -26,7 +26,14 @@ export type HcTerminal = {
   // flight and once sent (measured), and only an unsent one leaves turn 0 with no status past idle.
   firstSent: boolean | null;
   created: number; // created_ms: keys the main agent's run dir, since addresses are reused after a core restart
+  // The agent program a main agent's commands run under, as a pid. A shell terminal outlives the agent in it, and hc ends
+  // children only with the terminal's own program, so the pid tells one agent session from the next in that terminal.
+  // Only hc.self() fills it; any other read is null, as is a caller hc's foreground job is no ancestor of.
+  session: number | null;
 };
+
+/** One agent session's key: the address, its creation time, and the session pid when known. */
+export const sessionKey = (t: HcTerminal): string => `${t.address}-${t.created}${t.session === null ? "" : `-${t.session}`}`;
 
 /** Thrown by hc.self() when HC_TERMINAL_ID is unset: the caller is not inside an hc terminal. */
 export class NotInHc extends Error {}
@@ -77,7 +84,22 @@ export function parseHcTerminal(json: unknown): HcTerminal {
     firstSent: isObj(json.first_message) && json.first_message.sent === false ? false
       : json.first_message == null && json.turn === 0 && (status === null || status.state === "idle") ? null : true,
     created: typeof json.created_ms === "number" ? json.created_ms : 0,
+    session: null,
   };
+}
+
+/** This process and its ancestors. Empty when `ps` cannot say, which leaves the session unknown. */
+function lineage(): readonly number[] {
+  let out = "";
+  try {
+    out = Bun.spawnSync(["ps", "-A", "-o", "pid=,ppid="], { stdin: "ignore", stderr: "ignore" }).stdout.toString();
+  } catch {
+    return [];
+  }
+  const up = new Map(out.trim().split("\n").map((l) => l.trim().split(/\s+/).map(Number) as [number, number]));
+  const chain: number[] = [];
+  for (let pid: number | undefined = process.pid; pid !== undefined && pid > 1 && !chain.includes(pid); pid = up.get(pid)) chain.push(pid);
+  return chain.length > 1 ? chain : [];
 }
 
 /** How long a launch waits on hc's readiness wait, which runs up to 60 s and cannot be shortened (measured). Real CLIs took
@@ -147,9 +169,12 @@ export const hc = {
   async self(): Promise<HcTerminal> {
     const id = process.env.HC_TERMINAL_ID;
     if (!id) throw new NotInHc("not inside an hc terminal: HC_TERMINAL_ID is unset");
-    const t = await hc.get(parseTerminal(id));
-    if (t === null) throw new NotInHc(`HC_TERMINAL_ID ${id} is not a terminal of this hc core`);
-    return t;
+    const raw = await unless(["not_found"], null, () => json(["get", parseTerminal(id)]));
+    if (raw === null) throw new NotInHc(`HC_TERMINAL_ID ${id} is not a terminal of this hc core`);
+    // hc's foreground job is the agent while it runs a tool (measured under zsh). Requiring it to be an ancestor keeps a
+    // shell or a stray job from passing for the session, whose end would then end live children.
+    const fg = isObj(raw) && isObj(raw.foreground) && typeof raw.foreground.pid === "number" ? raw.foreground.pid : null;
+    return { ...parseHcTerminal(raw), session: fg !== null && lineage().includes(fg) ? fg : null };
   },
 
   async get(t: Terminal | ChildName): Promise<HcTerminal | null> {
@@ -238,6 +263,10 @@ export const hc = {
       if (e instanceof HcError && (e.kind === "finished" || e.kind === "not_found")) return "finished";
       throw e;
     }
+  },
+
+  async label(t: Terminal, labels: Record<string, string>): Promise<void> {
+    await json(["label", t, ...Object.entries(labels).map(([k, v]) => `${k}=${v}`)]);
   },
 
   async read(t: Terminal, lines: number): Promise<string> {

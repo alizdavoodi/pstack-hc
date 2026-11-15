@@ -22,7 +22,7 @@ const files = (p: Partial<ChildFiles> = {}): ChildFiles => ({
 });
 const term = (state: HcState | null, p: Partial<HcTerminal> = {}): HcTerminal => ({
   address: "t9" as Terminal, name: "c-1-t1", live: true, status: state && { state, msg: null, app: "codex", kind: null },
-  turn: 1, parent: "t1" as Terminal, labels: {}, argv: [], firstSent: true, created: 1, ...p,
+  turn: 1, parent: "t1" as Terminal, labels: {}, argv: [], firstSent: true, created: 1, session: null, ...p,
 });
 const unsent = { started: { terminal: "t9" as Terminal, sent: false, turn: 0 } };
 const left = { started: { terminal: "t9" as Terminal, sent: null, turn: 0 } };

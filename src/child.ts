@@ -6,7 +6,7 @@ import { PROFILES } from "./cli/index.ts";
 import type { CliProfile, LaunchOptions } from "./cli/index.ts";
 import { lifecycleFor, loadConfig, locate, parseAbsPath } from "./config.ts";
 import type { AbsPath, Config, Env, Lifecycle, Outcome } from "./config.ts";
-import { hc, LAUNCH_WAIT_S, templateDir } from "./hc.ts";
+import { hc, LAUNCH_WAIT_S, sessionKey, templateDir } from "./hc.ts";
 import type { HcTerminal, Terminal } from "./hc.ts";
 import { lastLine, observe, permissionAsk, VERDICTS } from "./observe.ts";
 import type { ChildState, Verdict } from "./observe.ts";
@@ -85,12 +85,12 @@ export class Refused extends Error {}
 
 // State-dir layout. These are the only functions that name a file in a run dir or a child dir.
 
-/** `${XDG_STATE_HOME:-~/.local/state}/pstack-hc/runs/<mainAddr>-<createdMs>/`, or the caller's own `sub/` when it is a child. */
+/** `${XDG_STATE_HOME:-~/.local/state}/pstack-hc/runs/<sessionKey>/`, or the caller's own `sub/` when it is a child. */
 export function runDir(env: Env, self: HcTerminal): AbsPath {
   if (env.PSTACK_HC_DIR) return parseAbsPath(join(env.PSTACK_HC_DIR, "sub"));
   const base = env.XDG_STATE_HOME || (env.HOME && join(env.HOME, ".local", "state"));
   if (!base) throw new Error("neither XDG_STATE_HOME nor HOME is set");
-  return parseAbsPath(join(base, "pstack-hc", "runs", `${self.address}-${self.created}`));
+  return parseAbsPath(join(base, "pstack-hc", "runs", sessionKey(self)));
 }
 
 export const childDir = (run: AbsPath, name: ChildName): AbsPath => join(run, name) as AbsPath;
