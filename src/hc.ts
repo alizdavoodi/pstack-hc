@@ -1,5 +1,5 @@
 import { mkdirSync, unlinkSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
 import { parseAbsPath } from "./config.ts";
 import type { AbsPath, Env } from "./config.ts";
 import type { ChildName } from "./child.ts";
@@ -114,6 +114,14 @@ function shq(a: string): string {
 /** hc reads the templates folder from the same config location as the core it talks to. A child that may spawn is granted it. */
 export function templateDir(env: Env): AbsPath {
   return parseAbsPath(join(env.XDG_CONFIG_HOME || join(env.HOME ?? "", ".config"), "herdr-core", "templates"));
+}
+
+/** The core's socket, for a launch that moves the child's XDG_STATE_HOME and so hc's own route to its core: HC_SOCKET when the
+ *  operator set one, else HC_TERMINAL_SOCKET, which hc sets in every terminal it starts. hc is never asked to derive it, so a
+ *  relative or empty value is no socket at all. It comes back as text, because its one use is a word of a launch line. */
+export function hcSocket(env: Env): string | null {
+  const usable = (v: string | undefined) => (v !== undefined && isAbsolute(v) ? v : null);
+  return usable(env.HC_SOCKET) ?? usable(env.HC_TERMINAL_SOCKET);
 }
 
 function envWords(env: Readonly<Record<string, string>>): string[] {

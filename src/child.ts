@@ -6,7 +6,7 @@ import { PROFILES, offeredFrom } from "./cli/index.ts";
 import type { CliProfile, LaunchOptions } from "./cli/index.ts";
 import { lifecycleFor, loadConfig, locate, parseAbsPath } from "./config.ts";
 import type { AbsPath, Config, Env, Lifecycle, Outcome } from "./config.ts";
-import { hc, LAUNCH_WAIT_S, sessionKey, templateDir } from "./hc.ts";
+import { hc, hcSocket, LAUNCH_WAIT_S, sessionKey, templateDir } from "./hc.ts";
 import type { HcTerminal, Terminal } from "./hc.ts";
 import { lastLine, observe, permissionAsk, VERDICTS } from "./observe.ts";
 import type { ChildState, Verdict } from "./observe.ts";
@@ -53,7 +53,7 @@ export type Replaced = { s: ChildState; end: string; failed: boolean; skipped: r
 export type GitRepo = { repo: AbsPath; common: AbsPath; signs: boolean };
 
 /** Paths every launch of this agent grants, from the parent's environment. */
-export type Grants = { tree: AbsPath; templates: AbsPath };
+export type Grants = { tree: AbsPath; templates: AbsPath; hcSocket?: AbsPath };
 
 /** `pstack-hc spawn` argv, parsed by main.ts. Domain checks (role, seat, persona, unlike) happen in plan(). */
 export type SpawnFlags = {
@@ -483,7 +483,7 @@ const launchOptions = (cfg: Config, l: ArgvInput, g: Grants): LaunchOptions => (
   // git names a worktree's own git dir after the worktree folder, which is the child name.
   git: l.isolate && { common: l.isolate.common, gitdir: join(l.isolate.common, "worktrees", l.name) as AbsPath, signs: l.isolate.signs },
   persona: l.persona && join(g.tree, "agents", `${l.persona}.md`) as AbsPath,
-  blind: l.blind && { capsule: l.blind.capsule }, piExtensions: cfg.blind.piExtensions,
+  blind: l.blind && { capsule: l.blind.capsule }, piExtensions: cfg.blind.piExtensions, hcSocket: g.hcSocket,
 });
 
 /** Why `seat` cannot carry this child's launch, as `<seat>: <why>`, or null. */
@@ -758,7 +758,8 @@ export async function spawnCommand(flags: SpawnFlags, env: Env, handoff?: SpawnH
     const repo = flags.environment === "cloud" || role === "test writer" ? await gitRepo(cwd) : null;
     if (role === "test writer" && !repo) throw new Refused("test writer needs a git repository");
     const blind = role === "test writer" && repo ? await prepareCapsule(repo.repo, parseTestTask(texts[0]!)) : null;
-    const grants = { tree: port.pstack, templates: templateDir(env) };
+    const sock = hcSocket(env);
+    const grants = { tree: port.pstack, templates: templateDir(env), hcSocket: sock === null ? undefined : parseAbsPath(sock) };
     // A removed child keeps its state dir and a retained one its live name: both stay taken.
     const taken = new Set<string>(await listChildren(run));
     // Claimed in plan order. plan gives each launch the lowest free index, so a re-plan past a lost name gives every

@@ -35,9 +35,8 @@ export const opencode: CliProfile = {
     const config = {
       // Measured: overriding `build` keeps opencode's own default agent instead of defining a new one.
       agents: { build: {
-        // opencode names a variant only on a model, so an effort without one is left out. Its TUI also keeps a per-model
-        // variant in ~/.local/state/opencode/model.json that wins over this `#variant`; accepted, because moving the
-        // child's XDG_STATE_HOME would cut it off from hc (DESIGN.md Tradeoffs).
+        // opencode names a variant only on a model, so an effort without one is left out. Its TUI saves the variant a person
+        // last picked per model under XDG_STATE_HOME and applies that entry before this one, so the launch below moves it.
         ...(seat.model === null ? {} : { model: seat.effort === null ? seat.model : `${seat.model}#${variantOf(seat.effort)}` }),
         permissions,
       } },
@@ -46,8 +45,13 @@ export const opencode: CliProfile = {
     };
     // `env` comes first because hc shell-quotes each word, so a leading `NAME=value` word would run as a command.
     // `--standalone` gives the child a private server, so this config applies to it and not to a shared background service.
+    // A state folder nothing has written to holds no saved variant, so the seat's `#variant` stands; HC_SOCKET keeps `hc` in
+    // that child on this core, which the moved folder would otherwise hide. With no socket the line stays as it was, and the
+    // operator's saved variant still wins (DESIGN.md Tradeoffs).
     return [
-      "env", `OPENCODE_CONFIG_CONTENT=${JSON.stringify(config)}`, "opencode", "--standalone",
+      "env", `OPENCODE_CONFIG_CONTENT=${JSON.stringify(config)}`,
+      ...(o.hcSocket === undefined ? [] : [`XDG_STATE_HOME=${join(o.dir, "xdg-state")}`, `HC_SOCKET=${o.hcSocket}`]),
+      "opencode", "--standalone",
       ...(o.approvals === "full" ? ["--auto"] : []),
     ];
   },

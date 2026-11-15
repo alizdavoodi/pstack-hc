@@ -14,6 +14,8 @@ export type LaunchOptions = {
   persona: AbsPath | null; // the persona's agent file, which a profile that `carriesPersona` appends to the system prompt
   blind: { capsule: AbsPath } | null;
   piExtensions: readonly AbsPath[];
+  // The hc core's socket, for a launch that moves XDG_STATE_HOME: the child's `hc` then still reaches this core.
+  hcSocket?: AbsPath;
 };
 
 export interface CliProfile {

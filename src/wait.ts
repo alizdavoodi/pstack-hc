@@ -4,10 +4,10 @@ import {
   completeBlind, sealBlind, writeCollected, writeMarker, writeReplaced,
 } from "./child.ts";
 import { join } from "node:path";
-import { locate } from "./config.ts";
+import { locate, parseAbsPath } from "./config.ts";
 import type { ChildFiles, ChildName, Grants, Launch } from "./child.ts";
 import type { AbsPath, Config, Env, Outcome } from "./config.ts";
-import { hc, HcError, LAUNCH_WAIT_S, parseTerminal, sessionKey, templateDir } from "./hc.ts";
+import { hc, hcSocket, HcError, LAUNCH_WAIT_S, parseTerminal, sessionKey, templateDir } from "./hc.ts";
 import type { HcTerminal, Terminal } from "./hc.ts";
 import { BLIND_NUDGE, collectRound, HAND, newsKey, NUDGE, nextAction, observe } from "./observe.ts";
 import type { ChildState, Hand } from "./observe.ts";
@@ -119,9 +119,10 @@ export type Pass = {
 export async function context(env: Env, began = Date.now(), owner?: HcTerminal): Promise<Ctx> {
   const port = await loadPort(env);
   const self = owner ?? await hc.self();
+  const sock = hcSocket(env);
   return {
     self, run: runDir(env, self), port, chain: await fallbackChain(port.cfg, port.rf, parentSeat(self)),
-    grants: { tree: port.pstack, templates: templateDir(env) },
+    grants: { tree: port.pstack, templates: templateDir(env), hcSocket: sock === null ? undefined : parseAbsPath(sock) },
     fits: (worstS) => began + (MAX_WAIT_S + GRACE_S) * 1000 - Date.now() >= worstS * 1000,
   };
 }
