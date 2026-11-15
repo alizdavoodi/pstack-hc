@@ -32,6 +32,7 @@ const seat = (
 function blindArgv(flags: readonly string[], launchTree: AbsPath = tree): string[] {
   return [
     "omp", ...flags,
+    `--append-system-prompt=${join(launchTree, "..", "port", "agents", "test-writer.md")}`,
     "--no-extensions", "-e", join(launchTree, "..", "port", "confine.ts"),
     "--no-skills", "--no-rules", "--no-context-files", "--no-lsp", "--no-title",
     "--approval-mode=write", "--tools=read,grep,glob,edit,write",
@@ -61,7 +62,9 @@ describe("omp blind-writer profile contract", () => {
     test.each(identifierCases)(`blind omp ${approvals}: %s`, (_, model, effort, flags) => {
       const argv = omp.launch(seat("omp", model, effort), options({ approvals, blind: { capsule } }));
       expect(argv).toEqual(blindArgv(flags));
-      expect(argv.some((arg) => arg.startsWith("--append-system-prompt="))).toBe(false);
+      expect(argv.filter((arg) => arg.startsWith("--append-system-prompt=")), "exactly the writer's own prompt")
+        .toEqual([`--append-system-prompt=${join(tree, "..", "port", "agents", "test-writer.md")}`]);
+      expect(argv.join(" "), "the caller's persona never reaches a blind writer").not.toContain("/trusted/persona.md");
       expect(argv).not.toContain("--allow-home");
       expect(argv.join(" ")).not.toContain("bash");
     });
@@ -86,7 +89,9 @@ describe("omp blind-writer profile contract", () => {
       });
       const argv = omp.launch(seat("omp", "anthropic/claude-opus-5-5", "xhigh"), opts);
       expect(argv).toEqual(blindArgv(identifierCases[0][3], alternateTree));
-      expect(argv.some((arg) => arg.startsWith("--append-system-prompt="))).toBe(false);
+      expect(argv.filter((arg) => arg.startsWith("--append-system-prompt=")), "exactly the writer's own prompt")
+        .toEqual([`--append-system-prompt=${join(alternateTree, "..", "port", "agents", "test-writer.md")}`]);
+      expect(argv.join(" "), "the caller's persona never reaches a blind writer").not.toContain("/trusted/persona.md");
       expect(argv).not.toContain("--allow-home");
       expect(argv.join(" ")).not.toContain("bash");
       expect(argv).not.toContain("/trusted/provider-a.ts");

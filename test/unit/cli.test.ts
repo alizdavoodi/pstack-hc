@@ -137,12 +137,15 @@ describe("per-CLI facts", () => {
 test("blind pi and omp argv are the measured file-only lines, and claude and codex refuse it", () => {
   const opts = o({ blind: { capsule: dir }, piExtensions: ["/trusted/provider.ts" as AbsPath] });
   expect(PROFILES.pi.launch(seat("pi", "ollama-cloud/deepseek-v4.1-flash:1017", "low"), opts)).toEqual([
-    "pi", "--model", "ollama-cloud/deepseek-v4.1-flash:1017", "--thinking", "low", "--offline", "--no-extensions",
+    "pi", "--model", "ollama-cloud/deepseek-v4.1-flash:1017", "--thinking", "low",
+    "--append-system-prompt", "/nix/tree/port/agents/test-writer.md",
+    "--offline", "--no-extensions",
     "-e", "/nix/tree/port/confine.ts", "-e", "/trusted/provider.ts", "--no-mcp", "--no-skills", "--no-context-files",
     "--no-prompt-templates", "--no-themes", "--tools", "read,grep,find,ls,edit,write",
   ]);
   expect(PROFILES.omp.launch(seat("omp", "ollama-cloud/glm-5.3-flash", "low"), opts)).toEqual([
     "omp", "--model=ollama-cloud/glm-5.3-flash", "--thinking=low",
+    "--append-system-prompt=/nix/tree/port/agents/test-writer.md",
     "--no-extensions", "-e", "/nix/tree/port/confine.ts",
     "--no-skills", "--no-rules", "--no-context-files", "--no-lsp", "--no-title",
     "--approval-mode=write", "--tools=read,grep,glob,edit,write",

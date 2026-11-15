@@ -595,9 +595,8 @@ export async function spawn(launches: readonly Launch[], tasks: ReadonlyMap<Chil
         const inputs = JSON.parse(tasks.get(l.name)!) as CapsuleInputs;
         await writeJson(join(l.dir, "test-task.json"), inputs);
         await buildCapsule(l.blind.capsule, inputs);
-        const rules = await readFile(join(pstack, "..", "port", "test-writer.md"), "utf8");
         const spec = inputs.files.find((f) => f.kind === "spec")!;
-        task = rules.replaceAll("{{dest}}", l.blind.dest) + `\nRead the spec at ${JSON.stringify(spec.path)}.\n`;
+        task = `Write new test files only under ${JSON.stringify(l.blind.dest)}.\nRead the spec at ${JSON.stringify(spec.path)}.\n`;
       }
       const brief = composeBrief(contract, l, pstack, task);
       await writeFile(briefPath(l.dir), brief);

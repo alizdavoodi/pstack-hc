@@ -29,9 +29,11 @@ export const omp: CliProfile = {
   nativeSpawnTools: ["task"],
   carriesPersona: true,
   launch(seat, o) {
-    // Measured, omp 18.19.0: with this extension its file tools stay in the capsule. No shell tool, no home, no persona.
+    // Measured, omp 18.19.0: with this extension its file tools stay in the capsule. No shell tool, no home, and the
+    // writer's own fixed prompt instead of a caller's persona.
     if (o.blind) return [
       "omp", ...(seat.model ? [`--model=${seat.model}`] : []), ...(seat.effort ? [`--thinking=${seat.effort}`] : []),
+      `--append-system-prompt=${join(o.tree, "..", "port", "agents", "test-writer.md")}`,
       "--no-extensions", "-e", join(o.tree, "..", "port", "confine.ts"),
       "--no-skills", "--no-rules", "--no-context-files", "--no-lsp", "--no-title",
       "--approval-mode=write", "--tools=read,grep,glob,edit,write",
