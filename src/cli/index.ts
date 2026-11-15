@@ -11,7 +11,7 @@ import { pi } from "./pi.ts";
 export type LaunchOptions = {
   approvals: Config["approvals"]; readonly: boolean; maySpawn: boolean; dir: AbsPath; cwd: AbsPath; tree: AbsPath;
   templates: AbsPath | null; git: { common: AbsPath; gitdir: AbsPath; signs: boolean } | null;
-  persona: AbsPath | null; // the persona's agent file, which a profile that `carriesPersona` appends to the system prompt
+  persona: AbsPath | null; // the child's system-prompt file, a persona's agent file or a dedicated role's prompt, for a profile that `carriesPersona`
   blind: { capsule: AbsPath } | null;
   piExtensions: readonly AbsPath[];
   // The hc core's socket, for a launch that moves XDG_STATE_HOME: the child's `hc` then still reaches this core.

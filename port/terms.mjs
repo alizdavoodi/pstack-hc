@@ -77,7 +77,7 @@ export const ROLE_KIND = {
 };
 
 /** Roles the port adds. The model may name them; they never enter roles.json. */
-export const PORT_ROLES = ["general", "fast", "fallback", "test writer"];
+export const PORT_ROLES = ["general", "fast", "fallback", "test writer", "test deduplicator"];
 
 /** The one message the watcher types into a main agent with news. src reads it from the installed port/ at run time. */
 export const PING = "pstack-hc: subagent news. Run `pstack-hc collect`.";

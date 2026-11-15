@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Refused, blockedRows, childName, composeBrief, done, launchEnv, plan, readChildFiles, respawnLaunch, writeMarker } from "../../src/child.ts";
+import { Refused, blockedRows, childName, composeBrief, done, launchEnv, plan, readChildFiles, respawnLaunch, systemPrompt, writeMarker } from "../../src/child.ts";
 import type { Launch, PlanInput, SpawnFlags } from "../../src/child.ts";
 import { PROFILES, type CliProfile } from "../../src/cli/index.ts";
 import type { AbsPath, Config } from "../../src/config.ts";
@@ -231,6 +231,40 @@ test("test writer implies a fresh confined capsule and refuses incompatible flag
   const retry = respawnLaunch(l, pi, cfg, "/s/run" as AbsPath, grants);
   expect(retry.blind?.capsule).not.toBe(l.blind?.capsule);
   expect(retry.cwd).toBe(retry.blind!.capsule);
+});
+
+test("test deduplicator refuses the flags a fixed prompt rules out, and always gets a worktree of its own", () => {
+  const args: Partial<PlanInput> = { role: "test deduplicator" as RoleName };
+  const l = one(args);
+  expect(l.isolate as object).toMatchObject({ repo: "/repo", base: "HEAD", branch: `pstack/${l.name as string}` });
+  expect(l.cwd as string).toBe(`/repo/.pstack/worktrees/${l.name as string}`);
+  expect(l.persona, "its prompt is not a persona").toBeNull();
+  for (const [flag, value] of [["readonly", true], ["maySpawn", true], ["subagentType", "poteto-agent"]] as const)
+    expect(refusal({ ...args, flags: flags({ [flag]: value }) })).toContain("test deduplicator refuses");
+  expect(one({ ...args, flags: flags({ environment: "cloud" }) }).isolate, "an explicit --environment cloud is the same worktree")
+    .not.toBeNull();
+  expect(refusal({ ...args, repo: null })).toContain("test deduplicator needs a git repository");
+  expect(refusal({ ...args, gitReadonly: true })).toContain("which your sandbox keeps read-only");
+});
+
+test("a dedicated role reaches its own prompt as a flag on claude and as a file to read on codex", () => {
+  const claudeLaunch = one({ role: "test deduplicator" as RoleName });
+  expect(claudeLaunch.argv[claudeLaunch.argv.indexOf("--append-system-prompt-file") + 1]).toBe("/nix/tree/port/agents/test-deduplicator.md");
+  const codexBrief = composeBrief(contract, one({ role: "test deduplicator" as RoleName, seats: [codex] }), "/nix/tree/pstack" as AbsPath, "Do the thing.\n");
+  expect(codexBrief).toContain("- Read /nix/tree/port/agents/test-deduplicator.md in full before any work.");
+  const persona = one({ flags: flags({ subagentType: "poteto-agent" }) });
+  expect(persona.argv[persona.argv.indexOf("--append-system-prompt-file") + 1], "a persona child is unchanged")
+    .toBe("/nix/tree/pstack/agents/poteto-agent.md");
+});
+
+test("each dedicated role's prompt is a port file with no placeholders", () => {
+  for (const name of ["test-writer", "test-deduplicator"]) {
+    const text = readFileSync(join(import.meta.dir, "..", "..", "port", "agents", `${name}.md`), "utf8");
+    expect(text.trim(), `${name} prompt`).not.toBe("");
+    expect(text).not.toContain("{{");
+  }
+  expect(systemPrompt(one({ role: "test deduplicator" as RoleName }), "/nix/tree/pstack" as AbsPath) as string)
+    .toBe("/nix/tree/port/agents/test-deduplicator.md");
 });
 
 test("a blind contract names no repository, executable or pstack tree", () => {

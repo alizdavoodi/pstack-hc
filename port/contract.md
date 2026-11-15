@@ -4,7 +4,7 @@
 [not-blind] - You are a subagent of {{parent}}, at depth {{depth}} of {{max_depth}}. pstack is at {{pstack}}. Run a pstack skill by reading
 [not-blind]   {{pstack}}/skills/<name>/SKILL.md.
 [blind] - You are a test writer at depth {{depth}} of {{max_depth}}. Work only inside this capsule.
-[persona-unloaded] - Read {{pstack}}/agents/{{persona}}.md in full before any work.
+[persona-unloaded] - Read {{persona}} in full before any work.
 [poteto-agent] - Read {{pstack}}/skills/poteto-mode/SKILL.md in full, including its Principles index.
 [isolated] - Work in {{cwd}}, your own git worktree on branch {{branch}}. Commit there. Never touch {{repo}}.
 [shared] - Work in {{cwd}}.

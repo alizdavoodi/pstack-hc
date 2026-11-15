@@ -22,7 +22,9 @@ export type ResolvedSeat = {
 export const BUDGET_LEVEL:Readonly<Record<Budget, Level>> = { unlimited: "max", large: "xhigh", medium: "high", small: "medium" };
 
 /** Roles upstream spawns with no role line. "fallback" is a chain: tried in order, never spawned by name. */
-export const PORT_ROLES = { general: "single", fast: "single", fallback: "chain", "test writer": "single" } as const satisfies Record<string, RoleKind>;
+export const PORT_ROLES = {
+  general: "single", fast: "single", fallback: "chain", "test writer": "single", "test deduplicator": "single",
+} as const satisfies Record<string, RoleKind>;
 
 /** The generated `roles.json`, emitted by generate.mjs from upstream setup-pstack step 5. */
 export type RolesFile = {

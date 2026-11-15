@@ -422,17 +422,24 @@ export function seatText(s: ResolvedSeat): string {
   return s.model ? `${s.cli}:${s.model}${s.effort ? ` ${s.effort}` : ""}` : `${s.cli} (inherit-parent)`;
 }
 
+/** The child's whole system prompt: a dedicated role's own file, else the persona's agent file; null when it has none. */
+export function systemPrompt(l: Pick<Launch, "role" | "persona">, tree: AbsPath): AbsPath | null {
+  if (l.role === "test deduplicator") return join(tree, "..", "port", "agents", "test-deduplicator.md") as AbsPath;
+  return l.persona && join(tree, "agents", `${l.persona}.md`) as AbsPath;
+}
+
 /** Fills port/contract.md for one launch and appends the parent's brief verbatim. */
 export function composeBrief(contract: string, l: Launch, pstack: AbsPath, task: string): string {
+  const prompt = systemPrompt(l, pstack);
   const holds: Record<(typeof TAGS)[number], boolean> = {
-    "persona-unloaded": l.persona !== null && !PROFILES[l.seat.cli].carriesPersona, "poteto-agent": l.persona === "poteto-agent",
+    "persona-unloaded": prompt !== null && !PROFILES[l.seat.cli].carriesPersona, "poteto-agent": l.persona === "poteto-agent",
     isolated: l.isolate !== null, shared: l.isolate === null && !l.blind,
     readonly: l.readonly, "may-spawn": l.maySpawn, "no-spawn": !l.maySpawn,
     blind: l.blind !== null, "not-blind": l.blind === null,
   };
   const values: Record<string, string> = {
     child: l.name, role: l.role, seat: seatText(l.seat), parent: l.parent, depth: String(l.depth), max_depth: String(MAX_DEPTH),
-    pstack, bin: l.bin, persona: l.persona ?? "", cwd: l.cwd, branch: l.isolate?.branch ?? "", repo: l.isolate?.repo ?? "", report: reportPath(l.dir),
+    pstack, bin: l.bin, persona: prompt ?? "", cwd: l.cwd, branch: l.isolate?.branch ?? "", repo: l.isolate?.repo ?? "", report: reportPath(l.dir),
   };
   const lines = contract.split("\n").flatMap((line) => {
     const m = /^\[([a-z-]+)\] /.exec(line);
@@ -446,6 +453,13 @@ export function composeBrief(contract: string, l: Launch, pstack: AbsPath, task:
 }
 
 // Planning.
+
+/** Port roles that carry a fixed system prompt of their own: the flags `plan` refuses for them, and whether they always get a
+ *  worktree. The test writer's prompt rides in its launch line, because its CLIs always carry it there. */
+const DEDICATED_ROLES: Readonly<Record<string, { refuses: readonly string[]; isolate: boolean }>> = {
+  "test writer": { refuses: ["--environment cloud", "--readonly", "--may-spawn", "--subagent-type"], isolate: false },
+  "test deduplicator": { refuses: ["--readonly", "--may-spawn", "--subagent-type"], isolate: true },
+};
 
 export type PlanInput = {
   self: HcTerminal; role: RoleName; seats: readonly ResolvedSeat[]; briefs: readonly AbsPath[]; flags: SpawnFlags;
@@ -476,13 +490,13 @@ export function childName(stem: string, k: number, attempt: number, parent: Term
 export const launchEnv = (l: Pick<Launch, "dir" | "bin" | "blind">): Readonly<Record<string, string>> =>
   ({ PSTACK_HC_DIR: l.dir, PSTACK_HC_BIN: l.bin, ...(l.blind ? { PSTACK_CAPSULE: l.blind.capsule } : {}) });
 
-type ArgvInput = Pick<Launch, "name" | "readonly" | "maySpawn" | "dir" | "cwd" | "isolate" | "persona" | "blind">;
+type ArgvInput = Pick<Launch, "name" | "role" | "readonly" | "maySpawn" | "dir" | "cwd" | "isolate" | "persona" | "blind">;
 const launchOptions = (cfg: Config, l: ArgvInput, g: Grants): LaunchOptions => ({
   approvals: cfg.approvals, readonly: l.readonly, maySpawn: l.maySpawn, dir: l.dir, cwd: l.cwd, tree: g.tree,
   templates: l.maySpawn ? g.templates : null,
   // git names a worktree's own git dir after the worktree folder, which is the child name.
   git: l.isolate && { common: l.isolate.common, gitdir: join(l.isolate.common, "worktrees", l.name) as AbsPath, signs: l.isolate.signs },
-  persona: l.persona && join(g.tree, "agents", `${l.persona}.md`) as AbsPath,
+  persona: systemPrompt(l, g.tree),
   blind: l.blind && { capsule: l.blind.capsule }, piExtensions: cfg.blind.piExtensions, hcSocket: g.hcSocket,
 });
 
@@ -501,20 +515,27 @@ function launchArgv(seat: ResolvedSeat, cfg: Config, l: ArgvInput, g: Grants): r
 /** Pure. Every Launch decided before any side effect; throws Refused on depth, grant, brief or name problems. */
 export function plan(p: PlanInput): readonly Planned[] {
   const { self, flags } = p;
-  if (p.role === "test writer") {
-    if (p.briefs.length !== 1) throw new Refused("test writer needs exactly one task.json file");
-    for (const [flag, set] of [["--environment cloud", flags.environment], ["--readonly", flags.readonly], ["--may-spawn", flags.maySpawn], ["--subagent-type", flags.subagentType]] as const)
-      if (set) throw new Refused(`test writer refuses ${flag}`);
-    if (!p.blind) throw new Refused("test writer needs a prepared task.json");
+  const dedicated = DEDICATED_ROLES[p.role];
+  if (p.role === "test writer" && p.briefs.length !== 1) throw new Refused("test writer needs exactly one task.json file");
+  if (dedicated) {
+    // Each flag `plan` sees, and whether the caller gave it.
+    const given: Record<string, boolean> = {
+      "--environment cloud": flags.environment !== null, "--readonly": flags.readonly,
+      "--may-spawn": flags.maySpawn, "--subagent-type": flags.subagentType !== null,
+    };
+    for (const flag of dedicated.refuses) if (given[flag]) throw new Refused(`${p.role} refuses ${flag}`);
   }
+  if (p.role === "test writer" && !p.blind) throw new Refused("test writer needs a prepared task.json");
   if (p.briefs.length === 0) throw new Refused("name at least one brief file: write the brief to a file, then pass its path");
   const depth = Number(self.labels["pstack.depth"] ?? 0);
   if (depth >= MAX_DEPTH) throw new Refused(`you are at depth ${depth} of ${MAX_DEPTH}; subagents stop here. Do the work yourself`);
   if (depth > 0 && self.labels["pstack.may-spawn"] !== "1") throw new Refused("you may not start subagents. Do the work yourself");
   const persona = parsePersona(flags.subagentType);
   const maySpawn = (flags.maySpawn || persona !== null) && !flags.readonly && depth + 1 < MAX_DEPTH;
-  if (flags.environment === "cloud" && !p.repo) throw new Refused("--environment cloud needs a git repository; run spawn inside one");
-  if (flags.environment === "cloud" && p.gitReadonly) throw new Refused("--environment cloud writes .git, which your sandbox keeps read-only. Leave it out");
+  // A dedicated role that always gets a worktree is held to the two checks `--environment cloud` gets.
+  const worktree = flags.environment === "cloud" ? "--environment cloud" : dedicated?.isolate ? `${p.role}` : null;
+  if (worktree && !p.repo) throw new Refused(`${worktree} needs a git repository; run spawn inside one`);
+  if (worktree && p.gitReadonly) throw new Refused(`${worktree} writes .git, which your sandbox keeps read-only${worktree === "--environment cloud" ? ". Leave it out" : ". Run spawn outside the sandbox"}`);
   // Each reaches a git or hc argv as a word of its own, where a leading dash would read as an option.
   for (const [flag, v] of [["--cloud-base-branch", flags.cloudBaseBranch], ["--name", flags.name]] as const)
     if (v?.startsWith("-")) throw new Refused(`${flag} ${v}: a value cannot start with "-"`);
@@ -528,11 +549,11 @@ export function plan(p: PlanInput): readonly Planned[] {
       do name = childName(flags.name ?? p.role, ++k, 1, self.address); while (used.has(name));
       used.add(name);
       const dir = childDir(p.run, name);
-      const isolate = flags.environment === "cloud" && p.repo
+      const isolate = (flags.environment === "cloud" || dedicated?.isolate === true) && p.repo
         ? { ...p.repo, branch: `pstack/${name}`, base: flags.cloudBaseBranch ?? "HEAD" } : null;
       const blind = p.blind && { ...p.blind, capsule: join(dir, "capsule") as AbsPath };
       const cwd = blind ? blind.capsule : isolate ? join(isolate.repo, ".pstack", "worktrees", name) as AbsPath : p.cwd;
-      const base = { name, readonly: flags.readonly, maySpawn, dir, cwd, isolate, persona, blind };
+      const base = { name, role: p.role, readonly: flags.readonly, maySpawn, dir, cwd, isolate, persona, blind };
       out.push({
         brief,
         launch: {
@@ -754,7 +775,9 @@ export async function spawnCommand(flags: SpawnFlags, env: Env, handoff?: SpawnH
     const first = seatsAt();
     const live = await liveOffered(first);
     const seats = live ? seatsAt(live) : first;
-    const repo = flags.environment === "cloud" || role === "test writer" ? await gitRepo(cwd) : null;
+    const repo = flags.environment === "cloud" || role === "test writer" || DEDICATED_ROLES[role]?.isolate
+      ? await gitRepo(cwd)
+      : null;
     if (role === "test writer" && !repo) throw new Refused("test writer needs a git repository");
     const blind = role === "test writer" && repo ? await prepareCapsule(repo.repo, parseTestTask(texts[0]!)) : null;
     const sock = hcSocket(env);

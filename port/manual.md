@@ -175,7 +175,7 @@ The task file is a JSON object with this shape.
 
 Commit the spec and context first. Spawn resolves `base` once and copies only the named blobs. Examples must contain one to three existing test files. Paths must stay inside the repository and cannot name symlinks, `.git`, reserved `.pstack` metadata, `__snapshots__`, `*.snap` or a `golden` segment. `dest` names the folder for new tests.
 
-The writer sees the spec, public declarations, examples, support and docs in a capsule with matching repo paths. It has file tools only and cannot read outside the capsule. The fixed brief requires expectations from the spec and questions where the spec is silent. It writes new tests under `dest`, writes `.pstack/report.md`, and ends its turn. It has no shell and does not run the done command.
+The writer sees the spec, public declarations, examples, support and docs in a capsule with matching repo paths. It has file tools only and cannot read outside the capsule. Its rules are its system prompt, `port/agents/test-writer.md`: expectations from the spec and questions where the spec is silent. Its brief names the spec and the folder for new tests. It writes `.pstack/report.md` and ends its turn. It has no shell and does not run the done command.
 
 This role refuses the environment, readonly, may-spawn and subagent-type flags. It has no worktree or persona and cannot spawn. claude, codex and opencode refuse this role because their read confinement is unmeasured. A fallback must pass the same check.
 
@@ -188,3 +188,6 @@ pstack-hc never runs the tests. The main agent runs them with the project's own 
 3. To ask for changes, run `hc send <writer> "<text>"`. Use only the spec, the declarations and the writer's own test code. Never send anything from running the tests against the real code, such as values, error text or stack traces. Never send internal names or the bug's cause. Only the main agent messages the writer, never a subagent. When the writer ends its turn with a fresh report, `collect` shows the next round and seals the capsule again. Commit the new seal as the new T.
 4. Read each test before you commit it. A test is the writer's code, and it runs with the main agent's permissions.
 5. After the implementation, run the tests again. Then run `git diff --exit-code T HEAD -- <sealed files>` to check that nobody changed them.
+6. Once step 5 passes, the sealed tests have done their job and are ordinary tests. Start the test deduplicator with a brief that names the change and the sealed files: `pstack-hc spawn "test deduplicator" brief.md`. It works and commits in its own worktree under fixed instructions: it removes duplicate tests and merges test files that belong together without changing what any test checks. Review its commit and report before you merge its branch, then run the project's test command on the result. Never start it before step 5, and send nothing from it to the writer.
+
+Its rules are its system prompt, `port/agents/test-deduplicator.md`; it refuses `--readonly`, `--may-spawn` and `--subagent-type`, and always works in its own worktree, the one `--environment cloud` would give it.
