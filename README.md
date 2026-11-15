@@ -65,7 +65,7 @@ approvals = "auto"     # how children run without anyone clicking: auto | full
 on_done   = "retain"   # a finished child's terminal: retain | remove
 
 [on_done_by_role]
-"how explorer" = "remove"
+"swarm workers" = "remove"
 
 [roles]
 "judgment and prose" = "claude:opus xhigh"

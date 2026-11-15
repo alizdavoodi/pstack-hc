@@ -43,6 +43,13 @@ export const PATCHES = {
       replace: "With no path, read `{{pstack}}/skills/poteto-mode/SKILL.md`. Your skill catalog may hide this skill, so a missing catalog entry does not mean pstack is absent.",
     },
   ],
+  // The port has no rule file, so every session would read as an older setup and nag the user to rerun /setup-pstack.
+  "skills/poteto-mode/SKILL.md": [
+    {
+      find: " If the rule has no `# defaults: 2` line, an older setup wrote it. Keep honoring its lines, and tell the user once per session to rerun `/setup-pstack`.",
+      replace: "",
+    },
+  ],
   // No adapter document exists in the port, and upstream measured that a pointer to one competes with the inlined block.
   // This paragraph is upstream's Claude Code install text, so it goes whole; G10 fails on any other line that links the adapter.
   "skills/poteto-help/SKILL.md": [

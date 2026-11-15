@@ -40,10 +40,10 @@ pstack-hc spawn "<role>" [brief.md…] [flags]
 Children are the role's seats times the brief files. Pass at least one brief file: `spawn` refuses without one. Each child gets its own hc terminal, named `<role-slug>-<k>-<your address>` with the next free `k`, and one row of output:
 
 ```console
-$ pstack-hc spawn "how explorer" --readonly angle-1.md angle-2.md
-how-explorer-1-t1s3  t51  pi:openai-codex/gpt-6.1-sol high  blocked at start
+$ pstack-hc spawn "swarm workers" --readonly slice-1.md slice-2.md
+swarm-workers-1-t1s3  t51  pi:openai-codex/gpt-6.1-sol high  blocked at start
   next: a person must answer its dialog. Tell the user, or run `herdr-app do agent.focus --terminal t51`. The brief is delivered once it is answered.
-how-explorer-2-t1s3  t52  pi:openai-codex/gpt-6.1-sol high  started
+swarm-workers-2-t1s3  t52  pi:openai-codex/gpt-6.1-sol high  started
 next: end your turn or do other work. The message "pstack-hc: subagent news. Run `pstack-hc collect`." arrives when a child finishes or needs you.
 ```
 

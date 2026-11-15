@@ -45,7 +45,7 @@ describe("setup", () => {
     const first = run("setup");
     expect(first.code, first.out).toBe(0);
     const written = readFileSync(configFile, "utf8");
-    expect(written, "pi's listed model is kept").toContain(`"how explorer"           = "pi:openai-codex/gpt-6.1-sol high"`);
+    expect(written, "pi's listed model is kept").toContain(`"swarm workers"          = "pi:openai-codex/gpt-6.1-sol high"`);
     expect(written, "a seat whose CLI is missing becomes inherit-parent").toContain(`"judgment and prose"     = "inherit-parent"`);
     expect(written, "a panel keeps no missing seat").toContain(`"arena runners"          = "inherit-parent"`);
     expect(written).toContain(`fallback = ["inherit-parent"]`);
@@ -63,8 +63,8 @@ describe("doctor", () => {
     const r = run("doctor");
     expect(r.out).toContain("ok    conflicts: none");
     expect(r.out, "a link into a pstack-hc tree is ours").toContain(`ok    skills ${join(home, ".agents/skills")}: no name collides with pstack`);
-    expect(r.out).toContain(`ok    seat "pi:openai-codex/gpt-6.1-sol high" (how explorer): listed by pi`);
-    expect(r.out).toMatch(/^ {2}how explorer +single {2}pi:openai-codex\/gpt-6\.1-sol high$/m);
+    expect(r.out).toContain(`ok    seat "pi:openai-codex/gpt-6.1-sol high" (swarm workers): listed by pi`);
+    expect(r.out).toMatch(/^ {2}swarm workers +single {2}pi:openai-codex\/gpt-6\.1-sol high$/m);
     expect(r.out, "outside hc the caller is flagged").toContain("FAIL  hc: not inside an hc terminal");
   });
 
@@ -79,13 +79,13 @@ describe("doctor", () => {
     expect(r.code).toBe(1);
     expect(r.out).toContain(`FAIL  conflict: ${join(home, ".claude/rules/pstack-models.md")} exists`);
     expect(r.out).toContain("FAIL  conflict: the upstream Claude plugin pstack@cursor-plugins is enabled");
-    expect(r.out).toContain(`FAIL  seat "pi:openai-codex/gpt-nope high" (how explorer): pi lists no model "openai-codex/gpt-nope"`);
+    expect(r.out).toContain(`FAIL  seat "pi:openai-codex/gpt-nope high" (swarm workers): pi lists no model "openai-codex/gpt-nope"`);
     expect(r.out).toContain(`warn  skills ${join(home, ".claude/skills")}: 1 names are not pstack-hc's and shadow pstack's: tdd`);
   });
 
   test("passes an omp seat under auto, and fails a seat its profile refuses under the config", async () => {
     writeFileSync(configFile, readFileSync(configFile, "utf8").replace("pi:openai-codex/gpt-nope high", "omp:a/m low"));
-    expect(run("doctor").out, "an omp child asks before shell commands, so auto is fine").toContain(`ok    seat "omp:a/m low" (how explorer): listed by omp`);
+    expect(run("doctor").out, "an omp child asks before shell commands, so auto is fine").toContain(`ok    seat "omp:a/m low" (swarm workers): listed by omp`);
     // No CLI refuses on the config alone any more, so the check is proven with a stubbed refusal, in process.
     const saved = { refuse: PROFILES.omp.refuse, PATH: process.env.PATH, HOME: process.env.HOME };
     (PROFILES.omp as { refuse: CliProfile["refuse"] }).refuse = (o) => (o.approvals === "auto" ? "stub refusal" : null);
@@ -94,7 +94,7 @@ describe("doctor", () => {
     try {
       const r = await doctor({ HOME: home, XDG_CONFIG_HOME: xdg, PSTACK_HC_TREE: tree, PATH: process.env.PATH });
       expect(r.code).toBe(1);
-      expect(r.text).toContain(`FAIL  seat "omp:a/m low" (how explorer): spawn refuses it: stub refusal`);
+      expect(r.text).toContain(`FAIL  seat "omp:a/m low" (swarm workers): spawn refuses it: stub refusal`);
     } finally {
       (PROFILES.omp as { refuse: CliProfile["refuse"] }).refuse = saved.refuse;
       process.env.PATH = saved.PATH;

@@ -17,8 +17,7 @@ budget    = "large"    # effort for seats that name none: unlimited=max large=xh
 approvals = "auto"     # nobody clicks for a child: auto | full. Under auto an omp child asks before each shell command
 on_done   = "retain"   # a child's terminal once its result is collected: retain | remove
 
-[on_done_by_role]                     # per-role override
-"how explorer" = "remove"             # read-only explorers hold no state worth keeping
+[on_done_by_role]                     # per-role override, such as "swarm workers" = "remove"
 
 # A seat is "<cli>:<model> [effort]" or "inherit-parent".  cli: claude | codex | pi | omp | opencode
 # A list is a panel (one child per seat). "arena cross-judge pool" is a pool (one seat is picked).
@@ -28,16 +27,12 @@ on_done   = "retain"   # a child's terminal once its result is collected: retain
 "perf-issue"             = "inherit-parent"
 "hillclimb"              = "inherit-parent"
 "judgment and prose"     = "claude:opus xhigh"
-"hardest tasks"          = "claude:opus xhigh"
-"how explorer"           = "pi:openai-codex/gpt-6.1-sol high"
-"how explainer"          = "claude:opus xhigh"
-"why investigators"      = "inherit-parent"
-"why synthesizer"        = "claude:opus xhigh"
+"hardest tasks"          = "claude:fable max"
 "reflect tooling"        = "inherit-parent"
 "reflect judgment, divergent, synthesizer" = "claude:opus xhigh"
 "arena runners"          = ["claude:opus xhigh", "codex:gpt-6.1-sol xhigh"]
 "arena cross-judge pool" = ["claude:opus xhigh", "codex:gpt-6.1-sol xhigh"]
-"swarm workers"          = "inherit-parent"
+"swarm workers"          = "pi:openai-codex/gpt-6.1-sol high"
 "architect runners"      = ["claude:opus xhigh", "claude:fable xhigh"]
 "interrogate reviewers"  = ["claude:opus xhigh", "codex:gpt-6.1-sol xhigh"]
 # Port-owned roles: upstream spawns these with no role line.
