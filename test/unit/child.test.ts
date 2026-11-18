@@ -196,6 +196,17 @@ test("a permission block names what it asks, and how to answer it only when the 
   expect(blockedRows(["c"], t, "run", false, "omp", "x\n".repeat(200))[0][2], "one line, cut").toMatch(/^asks "(x\\n)+x\.\.\."$/);
 });
 
+test("a folder-trust dialog prints the keys that clear it, and a start dialog without them keeps the person line", () => {
+  const t = "t4" as Terminal;
+  const [row, next] = blockedRows(["c-1-t1"], t, "start", false, "claude", "trust this folder");
+  expect(row).toEqual(["c-1-t1", "blocked at start", `asks "trust this folder"`]);
+  expect(next).toBe("  next: approve it with `hc keys t4 down enter` if this folder is one you trust, or tell the user and run `herdr-app do agent.focus --terminal t4`. Then `pstack-hc wait` delivers the brief.");
+  const dialog = "  next: a person must answer its dialog. Tell the user, or run `herdr-app do agent.focus --terminal t4`.";
+  expect(blockedRows(["c"], t, "start", false, "claude", "Hooks need review")[1], "another start dialog").toBe(`${dialog} Then \`pstack-hc wait\` delivers the brief.`);
+  expect(blockedRows(["c"], t, "start", false, "codex", "trust this folder")[1], "a CLI whose keys are unmeasured").toBe(`${dialog} Then \`pstack-hc wait\` delivers the brief.`);
+  expect(blockedRows(["c"], t, "start", true, "claude", "trust this folder")[1], "watched").toEndWith("The brief is delivered once it is answered.");
+});
+
 test("done refuses the last round's report until this round's answer is written", async () => {
   const dir = mkdtempSync(join(tmpdir(), "pstack-hc-stale-"));
   const report = join(dir, "report.md");

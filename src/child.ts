@@ -727,18 +727,24 @@ export async function fallbackChain(cfg: Config, rf: RolesFile, parent: ParentSe
 export const quote = (s: string) => JSON.stringify(s.length > 160 ? s.slice(0, 157) + "..." : s);
 
 /** `watched`: a watcher delivers the brief and pings again, so the caller has nothing to run once the dialog is answered.
- *  `approve`: the child's CLI keys, given only for a permission prompt. */
-const nextBlocked = (t: Terminal, at: "start" | "run", watched = false, approve: CliProfile["approve"] = undefined) => {
+ *  `approve`: the child's CLI keys, given only for a permission prompt. `trust`: the keys that clear its folder-trust
+ *  dialog, given only for a start block whose message is that dialog's. */
+const nextBlocked = (t: Terminal, at: "start" | "run", watched = false, approve: CliProfile["approve"] = undefined, trust: readonly string[] | undefined = undefined) => {
   const then = watched ? (at === "start" ? "The brief is delivered once it is answered" : "The next message comes when it has news")
     : `Then \`pstack-hc wait\` ${at === "start" ? "delivers the brief" : "picks it up again"}`;
+  if (trust) return `  next: approve it with \`hc keys ${t} ${trust.join(" ")}\` if this folder is one you trust, or tell the user and run \`herdr-app do agent.focus --terminal ${t}\`. ${then}.`;
   return approve
     ? `  next: approve it with \`hc keys ${t} ${approve.once.join(" ")}\` if the child's task calls for that command, or \`hc keys ${t} ${approve.session.join(" ")}\` to allow its shell for the rest of its session. Tell the user instead if it does not. ${then}.`
     : `  next: a person must answer its dialog. Tell the user, or run \`herdr-app do agent.focus --terminal ${t}\`. ${then}.`;
 };
 
-/** A blocked child's row, `cells` then what a permission prompt asks, and its `next:` line. */
-export const blockedRows = (cells: readonly string[], t: Terminal, at: "start" | "run", watched: boolean | undefined, cli: CliName, ask: string | null): [string[], string] =>
-  [[...cells, `blocked at ${at}`, ...(ask === null ? [] : [`asks ${quote(ask)}`])], nextBlocked(t, at, watched, ask === null ? undefined : PROFILES[cli].approve)];
+/** A blocked child's row, `cells` then what a permission prompt asks, and its `next:` line. The trust keys need a
+ *  measured match: the profile's dialog message and the one hc reports must be the same text. */
+export const blockedRows = (cells: readonly string[], t: Terminal, at: "start" | "run", watched: boolean | undefined, cli: CliName, ask: string | null): [string[], string] => {
+  const p = PROFILES[cli];
+  const trust = at === "start" && ask !== null && p.trust?.msg === ask ? p.trust.keys : undefined;
+  return [[...cells, `blocked at ${at}`, ...(ask === null ? [] : [`asks ${quote(ask)}`])], nextBlocked(t, at, watched, ask === null ? undefined : p.approve, trust)];
+};
 
 /** Rows padded into their first `padded` columns; a plain string row (a `next:` line) is left alone. */
 export function table(rows: readonly (readonly string[] | string)[], padded = Infinity): string {

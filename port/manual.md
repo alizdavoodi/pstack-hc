@@ -104,7 +104,7 @@ arena-runners-1r1-t1s3  done DONE  9m  report=/…/arena-runners-1r1-t1s3/report
 ```
 
 - `done <VERDICT> [round N] <age> report=<file>`: the child finished. Its answer is the `report=` file. Read it. The verdict is `DONE`, or `PASS`, `ISSUES` or `BLOCKED` when the brief asked for one. `round N` appears from the second round on.
-- `blocked at start` or `blocked at run`: a dialog in the child needs a person. The port never answers it. Do what the `next:` line says. It is reported once, then listed as pending.
+- `blocked at start` or `blocked at run`: a dialog in the child needs a person. The port never answers it. Do what the `next:` line says. A claude folder-trust dialog you answer yourself, because its keys are measured: the row says `asks "trust this folder"` and the line names `hc keys <child> down enter`. Run it when the folder is the child's own worktree in a repo you know, and tell the user otherwise. It is reported once, then listed as pending.
 - `blocked at run  asks "<what>"`: the child asks permission to run a shell command, and the row names it. Approve it with the `hc keys` command on the `next:` line when the child's task calls for that command. Its own `pstack-hc done` line always does. When it does not, tell the user instead.
 - `failed <class> "<evidence>"`: the child exited, reported an error, or ended its turn twice without finishing (`failed stalled`). When `wait` could, it already retried the same model (`transient`, up to two retries) or moved to the fallback model (`account`), and the row says `respawned as <child>`. A retry that could not start says `respawn as <child> … failed` instead. Otherwise do what the `next:` line says.
 - `retained`, `removed` or `ended`: what happened to the terminal after collection.

@@ -27,6 +27,9 @@ export interface CliProfile {
   refuse(o: LaunchOptions): string | null; // a launch this CLI cannot carry out, said in one line, or null
   // `hc keys` words that answer its permission prompt: approve this one command, or every one for the rest of the session
   readonly approve?: { readonly once: readonly string[]; readonly session: readonly string[] };
+  // A folder-trust dialog the CLI raises before its first turn, as hc reports its message, and the keys that clear it
+  // (claude, measured). Only a start block whose message is this text gets these keys.
+  readonly trust?: { readonly msg: string; readonly keys: readonly string[] };
   parse(argv: readonly string[]): { model: string | null; effort: Level | null }; // for inherit-parent
   efforts(model: string | null): readonly Level[];
   readonly liveEfforts?: true; // spawn narrows efforts() with catalog(): the levels the model really offers
