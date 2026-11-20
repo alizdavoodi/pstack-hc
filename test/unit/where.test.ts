@@ -13,7 +13,7 @@ function answers(): Record<string, Record<string, string>> {
   const script = `
     const { answer } = await import(${JSON.stringify(join(ROOT, "src/where.ts"))});
     const out = {};
-    for (const cli of ["claude", "codex", "pi", "omp", "opencode"]) out[cli] = {
+    for (const cli of ["claude", "codex", "pi", "omp", "opencode", "agy"]) out[cli] = {
       transcripts: answer({ f: "transcripts", child: null }, cli, ${JSON.stringify(cwd)}).text,
       skills: answer({ f: "skills" }, cli, "/").text,
       rules: answer({ f: "rules" }, cli, "/").text,
@@ -33,6 +33,7 @@ test("where answers per CLI", () => {
     pi: { transcripts: "", skills: `${home}/.agents/skills\n${home}/.pi/agent/skills`, rules: `${home}/.pi/agent/AGENTS.md`, invoke: "/skill:how" },
     omp: { transcripts: "", skills: `${home}/.agents/skills\n${home}/.omp/agent/skills`, rules: `${home}/.omp/agent/AGENTS.md`, invoke: "/skill:how" },
     opencode: { transcripts: "", skills: `${home}/.agents/skills\n${home}/.config/opencode/skills`, rules: `${home}/.config/opencode/AGENTS.md`, invoke: "@how" },
+    agy: { transcripts: "", skills: `${home}/.gemini/config/skills\n${home}/.gemini/antigravity-cli/skills\n${home}/.gemini/skills`, rules: `${home}/.gemini/config/AGENTS.md`, invoke: "/how" },
   });
 });
 

@@ -178,8 +178,9 @@ describe("resolve with model-offered efforts", () => {
 });
 
 describe("live-effort profile declarations", () => {
-  test("only opencode declares liveEfforts", () => {
+  test("opencode and agy declare liveEfforts", () => {
     expect(PROFILES.opencode.liveEfforts).toBe(true);
+    expect(PROFILES.agy.liveEfforts).toBe(true);
     for (const cli of ["claude", "codex", "pi", "omp"] as const) {
       expect("liveEfforts" in PROFILES[cli]).toBe(false);
     }

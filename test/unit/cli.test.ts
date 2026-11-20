@@ -69,7 +69,7 @@ describe("golden launch argv", () => {
     expect((["claude", "codex", "pi", "omp"] as const).filter((c) => PROFILES[c].approve)).toEqual(["omp"]);
     expect(PROFILES.claude.trust, "one `down`, because the dialog's default is No, exit")
       .toEqual({ msg: "trust this folder", keys: ["down", "enter"] });
-    expect((["claude", "codex", "pi", "omp", "opencode"] as const).filter((c) => PROFILES[c].trust), "measured on claude only").toEqual(["claude"]);
+    expect((["claude", "codex", "pi", "omp", "opencode", "agy"] as const).filter((c) => PROFILES[c].trust), "measured on claude only").toEqual(["claude"]);
   });
 
   test("claude, pi and omp append the persona's agent file to the system prompt; codex's argv does not change", () => {

@@ -3,7 +3,7 @@ self:
 { config, lib, pkgs, ... }:
 let
   cfg = config.programs.pstack-hc;
-  folders = { claude = ".claude/skills"; agents = ".agents/skills"; codex = ".codex/skills"; };
+  folders = { claude = ".claude/skills"; agents = ".agents/skills"; codex = ".codex/skills"; agy = ".gemini/config/skills"; };
   names = lib.subtractLists cfg.excludeSkills self.skillNames;
   links = folder: lib.listToAttrs (map (n: {
     name = "${folder}/${n}";

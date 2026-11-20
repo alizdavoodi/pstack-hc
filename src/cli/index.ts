@@ -1,5 +1,6 @@
 import type { AbsPath, Config } from "../config.ts";
 import type { CliName, Level, Offered, ResolvedSeat } from "../roles.ts";
+import { agy } from "./agy.ts";
 import { claude } from "./claude.ts";
 import { codex } from "./codex.ts";
 import { omp } from "./omp.ts";
@@ -20,7 +21,7 @@ export type LaunchOptions = {
 
 export interface CliProfile {
   readonly binary: string;
-  readonly apps: readonly string[]; // hc status.app: claude-code | codex | pi | omp | opencode (measured)
+  readonly apps: readonly string[]; // hc status.app: claude-code | codex | pi | omp | opencode | antigravity (measured)
   readonly nativeSpawnTools: readonly string[]; // named in the block; launch() disables them where the CLI can  [S4]
   readonly carriesPersona: boolean; // launch() puts o.persona in the system prompt; otherwise the brief tells the child to read it
   launch(seat: ResolvedSeat, o: LaunchOptions): readonly string[];
@@ -41,7 +42,7 @@ export interface CliProfile {
   invoke(skill: string): string;
 }
 
-export const PROFILES = { claude, codex, pi, omp, opencode } as const;
+export const PROFILES = { claude, codex, pi, omp, opencode, agy } as const;
 
 /** One `Offered` for resolve() from catalogs already read: a listed model gives its levels, and every other CLI or model
  *  gives null so the profile's ladder applies. Doctor and spawn both build theirs here, so they cannot disagree. */

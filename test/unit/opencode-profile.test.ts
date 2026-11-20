@@ -30,7 +30,7 @@ function launchConfig(argv: readonly string[]): unknown {
 
 describe("opencode profile facts", () => {
   test("exports the fifth registered profile with its fixed capabilities", () => {
-    expect(Object.keys(PROFILES).sort()).toEqual(["claude", "codex", "omp", "opencode", "pi"]);
+    expect(Object.keys(PROFILES).sort()).toEqual(["agy", "claude", "codex", "omp", "opencode", "pi"]);
     expect(PROFILES.opencode).toBe(opencode);
     expect(opencode.binary).toBe("opencode");
     expect(opencode.apps).toEqual(["opencode"]);
