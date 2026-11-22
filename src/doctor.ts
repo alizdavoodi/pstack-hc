@@ -27,13 +27,9 @@ on_done   = "retain"   # a child's terminal once its result is collected: retain
 "perf-issue"             = "inherit-parent"
 "hillclimb"              = "inherit-parent"
 "judgment and prose"     = "claude:opus xhigh"
-"hardest tasks"          = "claude:fable max"
-"reflect tooling"        = "inherit-parent"
-"reflect judgment, divergent, synthesizer" = "claude:opus xhigh"
 "arena runners"          = ["claude:opus xhigh", "codex:gpt-6.1-sol xhigh"]
 "arena cross-judge pool" = ["claude:opus xhigh", "codex:gpt-6.1-sol xhigh"]
 "swarm workers"          = "pi:openai-codex/gpt-6.1-sol high"
-"architect runners"      = ["claude:opus xhigh", "claude:fable xhigh"]
 "interrogate reviewers"  = ["claude:opus xhigh", "codex:gpt-6.1-sol xhigh"]
 # Port-owned roles: upstream spawns these with no role line.
 general  = "inherit-parent"                               # a step that names no role

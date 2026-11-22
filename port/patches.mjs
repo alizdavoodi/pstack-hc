@@ -46,7 +46,7 @@ export const PATCHES = {
   // The port has no rule file, so every session would read as an older setup and nag the user to rerun /setup-pstack.
   "skills/poteto-mode/SKILL.md": [
     {
-      find: " If the rule has no `# defaults: 2` line, an older setup wrote it. Keep honoring its lines, and tell the user once per session to rerun `/setup-pstack`.",
+      find: " If the rule has no `# defaults: 3` line, an older setup wrote it. Keep honoring its lines, and tell the user once per session to rerun `/setup-pstack`.",
       replace: "",
     },
   ],
@@ -77,10 +77,10 @@ export const PATCHES = {
       replace: "Spawn the adversaries with `--environment cloud`, so each gets its own worktree. That worktree starts at `HEAD`, or at the `--cloud-base-branch` you pass, without the scope's uncommitted changes, so from the repository root write `git diff HEAD --binary` to a file beside the briefs, append `git diff --no-index --binary /dev/null <file>` for each untracked file the scope adds, and have each brief tell its adversary to `git apply` that file first.",
     },
   ],
-  "skills/architect/SKILL.md": [
+  "skills/poteto-mode/playbooks/hillclimb.md": [
     {
-      find: "Pass `references/runner-prompt.md` as each runner's prompt.",
-      replace: "Pass `references/runner-prompt.md` as each runner's prompt. Spawn the runners with `--environment cloud`, which gives each the isolated working directory that prompt names, or use arena step 4's fallback when `spawn` refuses it.",
+      find: "fan them to parallel subagents, each in its own worktree",
+      replace: "fan them to parallel subagents, each in its own worktree with `--environment cloud`",
     },
   ],
   "skills/figure-it-out/SKILL.md": [

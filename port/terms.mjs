@@ -71,7 +71,6 @@ export const FIELDS = {
 /** Kinds of step-5 roles whose default is a list. A role with one default is single. */
 export const ROLE_KIND = {
   "arena runners": "panel",
-  "architect runners": "panel",
   "interrogate reviewers": "panel",
   "arena cross-judge pool": "pool",
 };

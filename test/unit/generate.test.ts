@@ -31,7 +31,7 @@ const UPSTREAM: Record<string, string> = {
   "pstack/skills/setup-pstack/SKILL.md": [
     "---\nname: setup-pstack\n---\n\n# Setup\n\n### 1. Detect\n\nx\n\n### 5. Write the rule\n",
     "```\n# budget: large (xhigh)\nhow explorer: grok-4.7-xhigh-fast\narena runners: claude-opus-5-5-xhigh, grok-4.7-xhigh-fast\n",
-    "arena cross-judge pool: claude-opus-5-5-xhigh, grok-4.7-xhigh-fast\narchitect runners: claude-opus-5-5-xhigh\ninterrogate reviewers: claude-opus-5-5-xhigh\n```\n",
+    "arena cross-judge pool: claude-opus-5-5-xhigh, grok-4.7-xhigh-fast\ninterrogate reviewers: claude-opus-5-5-xhigh\n```\n",
     "\n### 7. Offer\n\ny\n",
   ].join(""),
   "pstack/skills/how/SKILL.md":
@@ -72,7 +72,7 @@ describe("generate.mjs", () => {
   test("a clean fixture builds the tree", () => {
     const r = run();
     expect(r.code, r.stdout).toBe(0);
-    expect(r.stdout).toContain("adapter pointers removed 1, dangling 0, residue 0, roles 5");
+    expect(r.stdout).toContain("adapter pointers removed 1, dangling 0, residue 0, roles 4");
     expect(readFileSync(join(r.out, "skills/poteto-help/SKILL.md"), "utf8"), "pointer paragraph removed with its blank line")
       .toContain("Before.\n\nAfter.\n");
     const how = readFileSync(join(r.out, "skills/how/SKILL.md"), "utf8");
@@ -85,7 +85,7 @@ describe("generate.mjs", () => {
     expect(how, "escaping link is absolute").toContain(`](${join(r.out, "skills/arena/SKILL.md")})`);
     const roles = JSON.parse(readFileSync(join(r.out, "roles.json"), "utf8"));
     expect(roles.roles.map((r: { name: string; kind: string }) => `${r.name}=${r.kind}`)).toEqual([
-      "how explorer=single", "arena runners=panel", "arena cross-judge pool=pool", "architect runners=panel", "interrogate reviewers=panel",
+      "how explorer=single", "arena runners=panel", "arena cross-judge pool=pool", "interrogate reviewers=panel",
     ]);
   });
 
