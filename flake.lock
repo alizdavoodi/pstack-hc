@@ -25,11 +25,11 @@
     "upstream": {
       "flake": false,
       "locked": {
-        "lastModified": 1795309357,
-        "narHash": "sha256-prQwn1as83NuoYIDee+ZJ2ETDVNoFbHNabSwzpy70mk=",
+        "lastModified": 1795516656,
+        "narHash": "sha256-KTFLq+fYVaLyGxdzgIK4QFJ5eQQhjYAO8IMRGMspws8=",
         "owner": "cursor",
         "repo": "plugins",
-        "rev": "7a583913eb1b8d1a0ee76753d1a2cf072e7b54f9",
+        "rev": "ca782ed8b3c2c521cead8e1720d55c3a5dbf2347",
         "type": "github"
       },
       "original": {
