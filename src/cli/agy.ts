@@ -1,5 +1,6 @@
+import { realpathSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import type { AbsPath } from "../config.ts";
 import type { Level } from "../roles.ts";
 import type { CliProfile } from "./index.ts";
@@ -8,6 +9,14 @@ import { asLevel, familyOf, flagValue, output } from "./pi.ts";
 // `agy --help`: --effort takes low, medium, high, xhigh, max.
 const LEVELS: readonly Level[] = ["low", "medium", "high", "xhigh", "max"];
 const EFFORT_SUFFIX = /^(.+)-(low|medium|high|xhigh|max)$/;
+
+function canonicalPath(p: AbsPath): AbsPath {
+  try {
+    return realpathSync(p) as AbsPath;
+  } catch {
+    return p;
+  }
+}
 
 /** `agy models` table: `<id>  <Display Name>`. Effort-suffixed ids (e.g. `gemini-4-neon-high`) bake in their effort and
  *  conflict with a different `--effort` (measured), so the suffixed id offers no `--effort` levels while its base name
@@ -39,26 +48,47 @@ export const agy: CliProfile = {
   launch(seat, o) {
     // Measured: `--model gemini-4-neon-medium --effort high` fails with a conflict error, so a suffixed model never gets `--effort`.
     const passEffort = seat.effort !== null && !(seat.model !== null && EFFORT_SUFFIX.test(seat.model));
-    const allow = [
-      `write_file(${o.dir})`,
-      `read_file(${o.tree})`,
-      ...(o.templates ? [`write_file(${o.templates})`] : []),
-    ];
-    // Measured: `--dangerously-skip-permissions` overrides `permissions.deny`, so readonly always uses `--mode accept-edits`
-    // with `--sandbox` and denies `write_file(o.cwd)` even when `approvals` is `full`.
-    // Measured: `--mode auto` warns and falls back on accounts without it; `--mode accept-edits` accepts workspace edits unasked.
-    const approvalArgs = o.readonly
-      ? ["--mode", "accept-edits", "--sandbox", "--settings", JSON.stringify({ trustedWorkspaces: [o.cwd], permissions: { allow, deny: [`write_file(${o.cwd})`] } })]
-      : o.approvals === "full"
-      ? ["--dangerously-skip-permissions", "--settings", JSON.stringify({ trustedWorkspaces: [o.cwd] })]
-      : ["--mode", "accept-edits", "--settings", JSON.stringify({ trustedWorkspaces: [o.cwd], permissions: { allow } })];
+    const realCwd = canonicalPath(o.cwd);
+    const cwdPaths = realCwd === o.cwd ? [o.cwd] : [realCwd, o.cwd];
+    // Measured (agy 1.5.18): `--dangerously-skip-permissions` and `toolPermission: "always-proceed"` auto-approve
+    // `BypassSandbox: true`. `--mode accept-edits --sandbox` with `allowNonWorkspaceAccess: false` and
+    // `toolPermission: "proceed-in-sandbox"` runs sandboxed commands unprompted, blocks silent sandbox escape, and
+    // requires Nix `read_file` grants plus canonicalized `o.cwd` for `permissions.deny`. Passing `--add-dir` lets
+    // `agy` pick the alphabetically first workspace dir as `run_command`'s cwd (often `~/.local/state/...` instead of
+    // `o.cwd`), so extra dirs are granted via `permissions.allow` instead.
+    let approvalArgs: string[];
+    if (!o.readonly && o.approvals === "full") {
+      approvalArgs = ["--dangerously-skip-permissions", "--settings", JSON.stringify({ trustedWorkspaces: cwdPaths })];
+    } else {
+      const runDir = dirname(o.dir);
+      const gitPaths = o.git
+        ? [
+          o.git.common,
+          ...(o.git.gitdir !== o.git.common && !o.git.gitdir.startsWith(`${o.git.common}/`) ? [o.git.gitdir] : []),
+        ]
+        : [];
+      const gitGrant = o.readonly ? "read_file" : "write_file";
+      const home = homedir();
+      const allow = [
+        `write_file(${o.dir})`,
+        ...(runDir !== "/" ? [`read_file(${runDir})`] : []),
+        `read_file(${o.tree})`,
+        ...(o.templates ? [`write_file(${o.templates})`] : []),
+        ...gitPaths.map((p) => `${gitGrant}(${p})`),
+        "read_file(/nix)",
+        `read_file(${join(home, ".nix-profile")})`,
+        `read_file(${join(home, ".local", "state", "nix")})`,
+      ];
+      const permissions = o.readonly ? { allow, deny: cwdPaths.map((p) => `write_file(${p})`) } : { allow };
+      approvalArgs = [
+        "--mode", "accept-edits", "--sandbox", "--settings",
+        JSON.stringify({ trustedWorkspaces: cwdPaths, allowNonWorkspaceAccess: false, toolPermission: "proceed-in-sandbox", permissions }),
+      ];
+    }
     return [
       "agy",
       ...(seat.model ? ["--model", seat.model] : []),
       ...(passEffort ? ["--effort", seat.effort!] : []),
-      "--add-dir", o.dir,
-      "--add-dir", o.tree,
-      ...(o.templates ? ["--add-dir", o.templates] : []),
       ...approvalArgs,
     ];
   },
