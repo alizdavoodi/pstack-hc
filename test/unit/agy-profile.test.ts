@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { homedir } from "node:os";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { join } from "node:path";
 import type { AbsPath } from "../../src/config.ts";
 import { agy, parseAgyModels } from "../../src/cli/agy.ts";
 import { PROFILES, type LaunchOptions } from "../../src/cli/index.ts";
@@ -60,22 +62,49 @@ describe("agy profile facts", () => {
 });
 
 describe("agy launch argv", () => {
+  type AgySettings = {
+    trustedWorkspaces?: string[];
+    allowNonWorkspaceAccess?: boolean;
+    toolPermission?: string;
+    permissions?: { allow?: string[]; deny?: string[] };
+  };
+  const parseSettings = (argv: readonly string[]): AgySettings => {
+    const i = argv.indexOf("--settings");
+    expect(i).toBeGreaterThan(-1);
+    return JSON.parse(argv[i + 1]!) as AgySettings;
+  };
   const s = seat("gemini-4-neon", "high");
+  const home = homedir();
+  const nixReads = [
+    "read_file(/nix)",
+    `read_file(${join(home, ".nix-profile")})`,
+    `read_file(${join(home, ".local", "state", "nix")})`,
+  ];
+  const baseAllow = [
+    "write_file(/state/c1)",
+    "read_file(/state)",
+    "read_file(/nix/tree/pstack)",
+    ...nixReads,
+  ];
   const autoSettings = JSON.stringify({
     trustedWorkspaces: ["/repo"],
-    permissions: { allow: ["write_file(/state/c1)", "read_file(/nix/tree/pstack)"] },
+    allowNonWorkspaceAccess: false,
+    toolPermission: "proceed-in-sandbox",
+    permissions: { allow: baseAllow },
   });
   const fullSettings = JSON.stringify({ trustedWorkspaces: ["/repo"] });
   const roSettings = JSON.stringify({
     trustedWorkspaces: ["/repo"],
-    permissions: { allow: ["write_file(/state/c1)", "read_file(/nix/tree/pstack)"], deny: ["write_file(/repo)"] },
+    allowNonWorkspaceAccess: false,
+    toolPermission: "proceed-in-sandbox",
+    permissions: { allow: baseAllow, deny: ["write_file(/repo)"] },
   });
 
   test.each([
-    ["auto", options(), ["agy", "--model", "gemini-4-neon", "--effort", "high", "--add-dir", "/state/c1", "--add-dir", "/nix/tree/pstack", "--mode", "accept-edits", "--settings", autoSettings]],
-    ["full", options({ approvals: "full" }), ["agy", "--model", "gemini-4-neon", "--effort", "high", "--add-dir", "/state/c1", "--add-dir", "/nix/tree/pstack", "--dangerously-skip-permissions", "--settings", fullSettings]],
-    ["auto readonly", options({ readonly: true }), ["agy", "--model", "gemini-4-neon", "--effort", "high", "--add-dir", "/state/c1", "--add-dir", "/nix/tree/pstack", "--mode", "accept-edits", "--sandbox", "--settings", roSettings]],
-    ["full readonly", options({ approvals: "full", readonly: true }), ["agy", "--model", "gemini-4-neon", "--effort", "high", "--add-dir", "/state/c1", "--add-dir", "/nix/tree/pstack", "--mode", "accept-edits", "--sandbox", "--settings", roSettings]],
+    ["auto", options(), ["agy", "--model", "gemini-4-neon", "--effort", "high", "--mode", "accept-edits", "--sandbox", "--settings", autoSettings]],
+    ["full", options({ approvals: "full" }), ["agy", "--model", "gemini-4-neon", "--effort", "high", "--dangerously-skip-permissions", "--settings", fullSettings]],
+    ["auto readonly", options({ readonly: true }), ["agy", "--model", "gemini-4-neon", "--effort", "high", "--mode", "accept-edits", "--sandbox", "--settings", roSettings]],
+    ["full readonly", options({ approvals: "full", readonly: true }), ["agy", "--model", "gemini-4-neon", "--effort", "high", "--mode", "accept-edits", "--sandbox", "--settings", roSettings]],
   ])("%s", (_, opts, argv) => {
     expect(agy.launch(s, opts)).toEqual(argv);
   });
@@ -84,13 +113,105 @@ describe("agy launch argv", () => {
     const argv = agy.launch(s, options({ maySpawn: true, templates: "/cfg/herdr-core/templates" as AbsPath }));
     expect(argv).toEqual([
       "agy", "--model", "gemini-4-neon", "--effort", "high",
-      "--add-dir", "/state/c1", "--add-dir", "/nix/tree/pstack", "--add-dir", "/cfg/herdr-core/templates",
-      "--mode", "accept-edits", "--settings",
+      "--mode", "accept-edits", "--sandbox", "--settings",
       JSON.stringify({
         trustedWorkspaces: ["/repo"],
-        permissions: { allow: ["write_file(/state/c1)", "read_file(/nix/tree/pstack)", "write_file(/cfg/herdr-core/templates)"] },
+        allowNonWorkspaceAccess: false,
+        toolPermission: "proceed-in-sandbox",
+        permissions: {
+          allow: [
+            "write_file(/state/c1)",
+            "read_file(/state)",
+            "read_file(/nix/tree/pstack)",
+            "write_file(/cfg/herdr-core/templates)",
+            ...nixReads,
+          ],
+        },
       }),
     ]);
+  });
+
+  test("omits parent read grant when state dir sits directly under /", () => {
+    const settings = parseSettings(agy.launch(s, options({ dir: "/c1" as AbsPath })));
+    expect(settings.permissions?.allow).toEqual([
+      "write_file(/c1)",
+      "read_file(/nix/tree/pstack)",
+      ...nixReads,
+    ]);
+  });
+
+  test("grants worktree git dirs as write_file in auto and read_file in readonly", () => {
+    const nested = { common: "/repo/.git" as AbsPath, gitdir: "/repo/.git/worktrees/c1" as AbsPath, signs: false };
+    expect(parseSettings(agy.launch(s, options({ git: nested }))).permissions?.allow).toEqual([
+      "write_file(/state/c1)",
+      "read_file(/state)",
+      "read_file(/nix/tree/pstack)",
+      "write_file(/repo/.git)",
+      ...nixReads,
+    ]);
+    expect(parseSettings(agy.launch(s, options({ git: nested, readonly: true }))).permissions?.allow).toEqual([
+      "write_file(/state/c1)",
+      "read_file(/state)",
+      "read_file(/nix/tree/pstack)",
+      "read_file(/repo/.git)",
+      ...nixReads,
+    ]);
+
+    const separate = { common: "/repo/.git" as AbsPath, gitdir: "/repo/.git-worktree" as AbsPath, signs: false };
+    expect(parseSettings(agy.launch(s, options({ git: separate }))).permissions?.allow).toEqual([
+      "write_file(/state/c1)",
+      "read_file(/state)",
+      "read_file(/nix/tree/pstack)",
+      "write_file(/repo/.git)",
+      "write_file(/repo/.git-worktree)",
+      ...nixReads,
+    ]);
+    expect(parseSettings(agy.launch(s, options({ git: separate, readonly: true }))).permissions?.allow).toEqual([
+      "write_file(/state/c1)",
+      "read_file(/state)",
+      "read_file(/nix/tree/pstack)",
+      "read_file(/repo/.git)",
+      "read_file(/repo/.git-worktree)",
+      ...nixReads,
+    ]);
+
+    const same = { common: "/repo/.git" as AbsPath, gitdir: "/repo/.git" as AbsPath, signs: false };
+    expect(parseSettings(agy.launch(s, options({ git: same }))).permissions?.allow).toEqual([
+      "write_file(/state/c1)",
+      "read_file(/state)",
+      "read_file(/nix/tree/pstack)",
+      "write_file(/repo/.git)",
+      ...nixReads,
+    ]);
+  });
+
+  test("includes canonical and symlink cwd in trustedWorkspaces and readonly deny", () => {
+    const root = mkdtempSync(join(tmpdir(), "agy-profile-"));
+    try {
+      const target = join(root, "real-repo");
+      const link = join(root, "link-repo") as AbsPath;
+      mkdirSync(target);
+      symlinkSync(target, link);
+      const canonical = realpathSync(target) as AbsPath;
+
+      const ro = parseSettings(agy.launch(s, options({ cwd: link, readonly: true })));
+      expect(ro.trustedWorkspaces).toEqual([canonical, link]);
+      expect(ro.permissions?.deny).toEqual([`write_file(${canonical})`, `write_file(${link})`]);
+
+      const auto = parseSettings(agy.launch(s, options({ cwd: link })));
+      expect(auto.trustedWorkspaces).toEqual([canonical, link]);
+      expect(auto.permissions?.deny).toBeUndefined();
+
+      const full = parseSettings(agy.launch(s, options({ cwd: link, approvals: "full" })));
+      expect(full.trustedWorkspaces).toEqual([canonical, link]);
+      expect(full.permissions).toBeUndefined();
+
+      const canonicalRo = parseSettings(agy.launch(s, options({ cwd: canonical, readonly: true })));
+      expect(canonicalRo.trustedWorkspaces).toEqual([canonical]);
+      expect(canonicalRo.permissions?.deny).toEqual([`write_file(${canonical})`]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 
   test("omits --effort when the model id already carries an effort suffix", () => {
