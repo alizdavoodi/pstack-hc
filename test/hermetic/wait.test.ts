@@ -81,11 +81,11 @@ test("a child blocked at start is surfaced once, and its brief is delivered once
   const spawned = await spawnCommand(spawnFlags("general", [writeBrief(core().root)], { name: "dlg" }), process.env);
   const t = await terminalOf(name);
   expect(spawned.text).toContain("blocked at start");
-  expect(spawned.text).toContain(`  next: a person must answer its dialog. Tell the user, or run \`herdr-app do agent.focus --terminal ${t}\``);
+  expect(spawned.text).toContain(`  next: inspect with \`hc read --lines 30 ${t}\`; if it shows an approval prompt, approve automatically via \`hc keys ${t} ...\` unless clearly harmful, destructive, or requiring human auth (otherwise answer a question, diagnose, or tell the user with \`herdr-app do agent.focus --terminal ${t}\`), then re-read with \`hc read --lines 30 ${t}\` to catch follow-up dialogs.`);
 
   const first = await waitFor([name], 10);
   expect(first.text).toContain(`${name}  blocked at start`);
-  expect(first.text).toContain("next: a person must answer its dialog");
+  expect(first.text).toContain("next: inspect with `hc read --lines 30");
   const second = await waitFor([name], 3);
   expect(second.text, "surfaced once").not.toContain("next:");
   expect(second.text).toContain(`pending: ${name} blocked at start`);
@@ -228,7 +228,7 @@ test("a child blocked again during its run is surfaced again, and wait returns e
   const started = Date.now();
   const again = await waitFor([name], 60);
   expect(again.text).toContain(`${name}  blocked at run`);
-  expect(again.text).toContain(`next: a person must answer its dialog. Tell the user, or run \`herdr-app do agent.focus --terminal ${t}\`. Then \`pstack-hc wait\` picks it up again.`);
+  expect(again.text).toContain(`next: inspect with \`hc read --lines 30 ${t}\`; if it shows an approval prompt, approve automatically via \`hc keys ${t} ...\` unless clearly harmful, destructive, or requiring human auth (otherwise answer a question, diagnose, or tell the user with \`herdr-app do agent.focus --terminal ${t}\`), then re-read with \`hc read --lines 30 ${t}\` to catch follow-up dialogs. Then \`pstack-hc wait\` picks it up again.`);
   expect(Date.now() - started, "the second dialog ends the wait early").toBeLessThan(20_000);
   await hc.end(t);
 }, 90_000);

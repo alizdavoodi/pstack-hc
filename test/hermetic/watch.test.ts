@@ -149,8 +149,8 @@ test("a child that never reports ready leaves spawn in seconds, then is pinged o
   await until(() => m.pings() > 0, "the ping once hc gives up on the first message", 90);
   const seen = await collect(m);
   expect(seen.text).toContain(`${kid}  blocked at start`);
-  expect(seen.text).toContain(`  next: a person must answer its dialog. Tell the user, or run \`herdr-app do agent.focus --terminal ${t}\`. The brief is delivered once it is answered.`);
-  expect((await collect(m)).text, "reported once").not.toContain("next: a person");
+  expect(seen.text).toContain(`  next: inspect with \`hc read --lines 30 ${t}\`; if it shows an approval prompt, approve automatically via \`hc keys ${t} ...\` unless clearly harmful, destructive, or requiring human auth (otherwise answer a question, diagnose, or tell the user with \`herdr-app do agent.focus --terminal ${t}\`), then re-read with \`hc read --lines 30 ${t}\` to catch follow-up dialogs. The brief is delivered once it is answered.`);
+  expect((await collect(m)).text, "reported once").not.toContain("next: inspect with");
 
   expect(hcCli(["keys", t, "enter"]).code, "the test answers the dialog as a person would").toBe(0);
   await until(() => core().log(t).includes("message: Read "), "the watcher to deliver the brief");
@@ -311,12 +311,12 @@ test("a child blocked at start is not pinged for until its state changes", async
   const { kid, out } = await spawnMain(m, "gate", { m: "dialog" });
   const t = (await hc.get(parseChildName(kid)))!.address;
   expect(out.text).toContain(`${kid}  ${t}`);
-  expect(out.text).toContain(`  next: a person must answer its dialog. Tell the user, or run \`herdr-app do agent.focus --terminal ${t}\`. The brief is delivered once it is answered.`);
+  expect(out.text).toContain(`  next: inspect with \`hc read --lines 30 ${t}\`; if it shows an approval prompt, approve automatically via \`hc keys ${t} ...\` unless clearly harmful, destructive, or requiring human auth (otherwise answer a question, diagnose, or tell the user with \`herdr-app do agent.focus --terminal ${t}\`), then re-read with \`hc read --lines 30 ${t}\` to catch follow-up dialogs. The brief is delivered once it is answered.`);
   expect(out.text.split("\n").at(-1)).toBe(SPAWN_NEXT);
   expect(readdirSync(m.dirOf(kid)).filter((f) => /^(surfaced|told)-/.test(f)).sort()).toEqual(["surfaced-start-0", "told-start-0"]);
   await Bun.sleep(8_000);
   expect(m.pings(), "the agent already read it").toBe(0);
-  expect((await collect(m)).text, "collect does not repeat it").not.toContain("next: a person");
+  expect((await collect(m)).text, "collect does not repeat it").not.toContain("next: inspect with");
   expect(hcCli(["keys", t, "enter"]).code).toBe(0);
   await until(() => core().log(t).includes("message: Read "), "the watcher to deliver the brief");
   await until(() => m.pings() > 0, "a ping once the child stalls for good", 60);
@@ -362,7 +362,7 @@ test("collect shows what a permission prompt asks and the hc keys that answer it
   const t = (await hc.get(child))!.address;
   const got = await collect(m, [name]);
   expect(got.text).toMatch(new RegExp(`^${name}\\s+blocked at run\\s+asks ${JSON.stringify(ask)}$`, "m"));
-  expect(got.text).toContain(`  next: approve it with \`hc keys ${t} enter\` if the child's task calls for that command, or \`hc keys ${t} down enter\` to allow its shell for the rest of its session. Tell the user instead if it does not.`);
+  expect(got.text).toContain(`  next: inspect with \`hc read --lines 30 ${t}\`; if it shows an approval prompt, approve this command once with \`hc keys ${t} enter\` unless clearly harmful or destructive (otherwise tell the user and run \`herdr-app do agent.focus --terminal ${t}\`), then re-read with \`hc read --lines 30 ${t}\` to catch follow-up dialogs.`);
   expect(hcCli(["keys", t, "enter"]).code, "the printed command answers the prompt").toBe(0);
   await until(() => core().log(t).includes("permission answered"), "the fake to take the answer");
 }, 90_000);

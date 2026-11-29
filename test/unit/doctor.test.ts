@@ -103,10 +103,9 @@ describe("doctor", () => {
   });
 });
 
-test("the setup template is the design's config block and says an omp child asks under auto", () => {
-  const block = /### The whole config file\n\n```toml\n([\s\S]*?)```/.exec(readFileSync(join(ROOT, "DESIGN.md"), "utf8"))![1];
-  expect(draftConfig(() => true)).toBe(block!);
-  expect(block).toContain(`approvals = "auto"     # nobody clicks for a child: auto | full. Under auto an omp child asks before each shell command\n`);
+test("the setup template says an omp child asks under auto", () => {
+  const draft = draftConfig(() => true);
+  expect(draft).toContain(`approvals = "auto"     # nobody clicks for a child: auto | full. Under auto an omp child asks before each shell command\n`);
 });
 
 test("catalog parsers read pi's table and omp's JSON", () => {

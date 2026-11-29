@@ -12,7 +12,7 @@
       each = f: lib.genAttrs systems (s: f nixpkgs.legacyPackages.${s});
       source = files: lib.fileset.toSource { root = ./.; fileset = lib.fileset.unions files; };
       app = source [ ./generate.mjs ./port ./src ];
-      tests = source [ ./generate.mjs ./port ./src ./test/unit ./DESIGN.md ./package.json ./tsconfig.json ];
+      tests = source [ ./generate.mjs ./port ./src ./test/unit ./package.json ./tsconfig.json ];
     in {
       # Read at eval time from the fetched source, so the home-manager module can list one link per skill without a build.
       skillNames = builtins.attrNames (builtins.readDir "${upstream}/pstack/skills");

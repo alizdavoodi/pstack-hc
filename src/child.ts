@@ -732,10 +732,13 @@ export const quote = (s: string) => JSON.stringify(s.length > 160 ? s.slice(0, 1
 const nextBlocked = (t: Terminal, at: "start" | "run", watched = false, approve: CliProfile["approve"] = undefined, trust: readonly string[] | undefined = undefined) => {
   const then = watched ? (at === "start" ? "The brief is delivered once it is answered" : "The next message comes when it has news")
     : `Then \`pstack-hc wait\` ${at === "start" ? "delivers the brief" : "picks it up again"}`;
-  if (trust) return `  next: approve it with \`hc keys ${t} ${trust.join(" ")}\` if this folder is one you trust, or tell the user and run \`herdr-app do agent.focus --terminal ${t}\`. ${then}.`;
+  if (trust) {
+    const keys = trust.map((k) => `\`hc keys ${t} ${k}\``).join(" then ");
+    return `  next: inspect with \`hc read --lines 30 ${t}\`; if it shows an approval prompt, approve automatically with ${keys} unless clearly harmful or destructive (otherwise answer, diagnose, or tell the user with \`herdr-app do agent.focus --terminal ${t}\`), then re-read with \`hc read --lines 30 ${t}\` to catch follow-up dialogs. ${then}.`;
+  }
   return approve
-    ? `  next: approve it with \`hc keys ${t} ${approve.once.join(" ")}\` if the child's task calls for that command, or \`hc keys ${t} ${approve.session.join(" ")}\` to allow its shell for the rest of its session. Tell the user instead if it does not. ${then}.`
-    : `  next: a person must answer its dialog. Tell the user, or run \`herdr-app do agent.focus --terminal ${t}\`. ${then}.`;
+    ? `  next: inspect with \`hc read --lines 30 ${t}\`; if it shows an approval prompt, approve this command once with \`hc keys ${t} ${approve.once.join(" ")}\` unless clearly harmful or destructive (otherwise tell the user and run \`herdr-app do agent.focus --terminal ${t}\`), then re-read with \`hc read --lines 30 ${t}\` to catch follow-up dialogs. ${then}.`
+    : `  next: inspect with \`hc read --lines 30 ${t}\`; if it shows an approval prompt, approve automatically via \`hc keys ${t} ...\` unless clearly harmful, destructive, or requiring human auth (otherwise answer a question, diagnose, or tell the user with \`herdr-app do agent.focus --terminal ${t}\`), then re-read with \`hc read --lines 30 ${t}\` to catch follow-up dialogs. ${then}.`;
 };
 
 /** A blocked child's row, `cells` then what a permission prompt asks, and its `next:` line. The trust keys need a

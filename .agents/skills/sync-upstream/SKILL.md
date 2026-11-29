@@ -5,7 +5,7 @@ description: Move pstack-hc's pin on upstream cursor/plugins to a newer commit a
 
 # Sync upstream
 
-You move the `upstream` input in `flake.lock` to a newer `cursor/plugins` commit and make every port the build asks for. Read `DESIGN.md` "Generator, gates, sync" and `AGENTS.md` "Where things go" first. They are the contract.
+You move the `upstream` input in `flake.lock` to a newer `cursor/plugins` commit and make every port the build asks for. Read `AGENTS.md` "Where things go" first. It is the contract.
 
 Every fix lands in `generate.mjs` or `port/`. The tree is a build output, so nothing under `result/` or `.pstack/out` is ever edited. The lock moves only in step 5, so a failed attempt leaves nothing to undo.
 
@@ -67,7 +67,7 @@ Every command must pass. Commit `flake.lock` together with every port as one com
 
 ## 6. Report
 
-- The role diff, from setup-pstack step 5: `diff <(sed -n '/^### 5\./,/^### 6\./p' "$old/pstack/skills/setup-pstack/SKILL.md") <(sed -n '/^### 5\./,/^### 6\./p' "$new/pstack/skills/setup-pstack/SKILL.md")`. Name every added, removed or renamed role and whether its kind changed. The operator edits `~/.config/pstack-hc/config.toml` for these. A removed role fails every `pstack-hc` command until its lines are gone from `[roles]` and `[on_done_by_role]`, so say which lines to delete. Also remove it from the `setup` template in `src/doctor.ts` and its copy in `DESIGN.md`.
+- The role diff, from setup-pstack step 5: `diff <(sed -n '/^### 5\./,/^### 6\./p' "$old/pstack/skills/setup-pstack/SKILL.md") <(sed -n '/^### 5\./,/^### 6\./p' "$new/pstack/skills/setup-pstack/SKILL.md")`. Name every added, removed or renamed role and whether its kind changed. The operator edits `~/.config/pstack-hc/config.toml` for these. A removed role fails every `pstack-hc` command until its lines are gone from `[roles]` and `[on_done_by_role]`, so say which lines to delete. Also remove it from the `setup` template in `src/doctor.ts`.
 - New skills: `comm -13 <(ls "$old/pstack/skills") <(ls "$new/pstack/skills")`.
 - New name collisions: run `pstack-hc doctor` after the operator rebuilds, and quote its `skills …` lines. A new skill whose name the operator already uses needs a new `excludeSkills` entry in their home-manager config.
 - Each gate that fired and the port that cleared it.

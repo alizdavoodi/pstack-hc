@@ -125,12 +125,14 @@ test("each contract tag keeps its line only when it holds", () => {
   const plain = brief({});
   expect(plain).toContain("- Work in /repo.");
   expect(plain).toContain("- Subagents: you may not start any.");
-  for (const absent of ["agents/", "poteto-mode", "worktree", "Change no file", "spawn`"]) expect(plain).not.toContain(absent);
+  for (const absent of ["agents/", "poteto-mode", "worktree", "Change no file", "spawn`", "Subagent approvals:"]) expect(plain).not.toContain(absent);
 
   const p = brief({ subagentType: "poteto-agent" }, { seats: [codex] });
   expect(p, "codex cannot load the agent file, so the brief names it").toContain("- Read /nix/pstack/agents/poteto-agent.md in full before any work.");
   expect(p).toContain("- Read /nix/pstack/skills/poteto-mode/SKILL.md in full");
   expect(p).toContain("- Subagents: only with `/nix/out/bin/pstack-hc spawn`, never your built-in tool. Wherever a skill says `pstack-hc`, run /nix/out/bin/pstack-hc.");
+  expect(p).toContain("- Subagent approvals: when a child reports `blocked`, inspect with `hc read --lines 30 <child>`.");
+  expect(p).toContain("Re-read `hc read --lines 30 <child>` after every approval");
   expect(p).not.toContain("you may not start any");
 
   for (const cli of ["claude", "pi", "omp"] as const) {
@@ -189,19 +191,19 @@ test("a permission block names what it asks, and how to answer it only when the 
   const ask = "Allow tool: bash Command: pstack-hc done --status PASS";
   const [row, next] = blockedRows(["c-1-t1"], t, "run", false, "omp", ask);
   expect(row).toEqual(["c-1-t1", "blocked at run", `asks ${JSON.stringify(ask)}`]);
-  expect(next).toBe("  next: approve it with `hc keys t4 enter` if the child's task calls for that command, or `hc keys t4 down enter` to allow its shell for the rest of its session. Tell the user instead if it does not. Then `pstack-hc wait` picks it up again.");
-  const dialog = "  next: a person must answer its dialog. Tell the user, or run `herdr-app do agent.focus --terminal t4`.";
+  expect(next).toBe("  next: inspect with `hc read --lines 30 t4`; if it shows an approval prompt, approve this command once with `hc keys t4 enter` unless clearly harmful or destructive (otherwise tell the user and run `herdr-app do agent.focus --terminal t4`), then re-read with `hc read --lines 30 t4` to catch follow-up dialogs. Then `pstack-hc wait` picks it up again.");
+  const dialog = "  next: inspect with `hc read --lines 30 t4`; if it shows an approval prompt, approve automatically via `hc keys t4 ...` unless clearly harmful, destructive, or requiring human auth (otherwise answer a question, diagnose, or tell the user with `herdr-app do agent.focus --terminal t4`), then re-read with `hc read --lines 30 t4` to catch follow-up dialogs.";
   expect(blockedRows(["c-1-t1"], t, "run", false, "claude", ask)[1], "a CLI without keys").toBe(`${dialog} Then \`pstack-hc wait\` picks it up again.`);
   expect(blockedRows(["c-1-t1"], t, "run", true, "omp", null), "not a permission prompt").toEqual([["c-1-t1", "blocked at run"], `${dialog} The next message comes when it has news.`]);
   expect(blockedRows(["c"], t, "run", false, "omp", "x\n".repeat(200))[0][2], "one line, cut").toMatch(/^asks "(x\\n)+x\.\.\."$/);
 });
 
-test("a folder-trust dialog prints the keys that clear it, and a start dialog without them keeps the person line", () => {
+test("a folder-trust dialog prints the keys that clear it, and a start dialog without them keeps the inspect-and-approve line", () => {
   const t = "t4" as Terminal;
   const [row, next] = blockedRows(["c-1-t1"], t, "start", false, "claude", "trust this folder");
   expect(row).toEqual(["c-1-t1", "blocked at start", `asks "trust this folder"`]);
-  expect(next).toBe("  next: approve it with `hc keys t4 down enter` if this folder is one you trust, or tell the user and run `herdr-app do agent.focus --terminal t4`. Then `pstack-hc wait` delivers the brief.");
-  const dialog = "  next: a person must answer its dialog. Tell the user, or run `herdr-app do agent.focus --terminal t4`.";
+  expect(next).toBe("  next: inspect with `hc read --lines 30 t4`; if it shows an approval prompt, approve automatically with `hc keys t4 down` then `hc keys t4 enter` unless clearly harmful or destructive (otherwise answer, diagnose, or tell the user with `herdr-app do agent.focus --terminal t4`), then re-read with `hc read --lines 30 t4` to catch follow-up dialogs. Then `pstack-hc wait` delivers the brief.");
+  const dialog = "  next: inspect with `hc read --lines 30 t4`; if it shows an approval prompt, approve automatically via `hc keys t4 ...` unless clearly harmful, destructive, or requiring human auth (otherwise answer a question, diagnose, or tell the user with `herdr-app do agent.focus --terminal t4`), then re-read with `hc read --lines 30 t4` to catch follow-up dialogs.";
   expect(blockedRows(["c"], t, "start", false, "claude", "Hooks need review")[1], "another start dialog").toBe(`${dialog} Then \`pstack-hc wait\` delivers the brief.`);
   expect(blockedRows(["c"], t, "start", false, "codex", "trust this folder")[1], "a CLI whose keys are unmeasured").toBe(`${dialog} Then \`pstack-hc wait\` delivers the brief.`);
   expect(blockedRows(["c"], t, "start", true, "claude", "trust this folder")[1], "watched").toEndWith("The brief is delivered once it is answered.");

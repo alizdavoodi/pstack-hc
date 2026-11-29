@@ -2,7 +2,7 @@
 
 pstack-hc runs upstream [pstack](https://github.com/cursor/plugins) outside Cursor, with every subagent started as an `hc` terminal. The main agent can be Claude Code, Codex, pi, omp, opencode or agy. A Nix build turns a pinned upstream revision into one skill tree that tells the model to spawn through `pstack-hc spawn` and collect through `pstack-hc collect` when pstack-hc tells it a child has news, and a TOML file decides which CLI and model each pstack role runs on.
 
-`DESIGN.md` explains how it works and why. `AGENTS.md` is for maintainers.
+`AGENTS.md` is for maintainers.
 
 ## Requirements
 
@@ -75,7 +75,7 @@ fast     = "claude:haiku low"
 fallback = ["codex:gpt-6.1-sol high", "inherit-parent"]
 ```
 
-A seat is `<cli>:<model> [effort]` or `inherit-parent`, which runs the child on the parent's own CLI and model. A list is a panel, one child per seat. `fallback` is tried in order when a child fails on its account or model. `setup` writes every role, and `DESIGN.md` "The whole config file" lists them all. `doctor` prints the resolved role table.
+A seat is `<cli>:<model> [effort]` or `inherit-parent`, which runs the child on the parent's own CLI and model. A list is a panel, one child per seat. `fallback` is tried in order when a child fails on its account or model. `setup` writes every role, and `doctor` prints the resolved role table.
 
 ## Where state lives
 
@@ -105,4 +105,4 @@ What has never run:
 - This home-manager module applied to a real home.
 - Codex's handling of skills upstream marks explicit-only.
 
-Use Claude Code as the main agent and for children until those are checked. `DESIGN.md` "What is left" lists the order.
+Use Claude Code as the main agent and for children until those are checked.

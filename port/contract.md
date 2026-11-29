@@ -10,6 +10,7 @@
 [shared] - Work in {{cwd}}.
 [readonly] - Change no file. Your report is your only write.
 [may-spawn] - Subagents: only with `{{bin}} spawn`, never your built-in tool. Wherever a skill says `pstack-hc`, run {{bin}}.
+[may-spawn] - Subagent approvals: when a child reports `blocked`, inspect with `hc read --lines 30 <child>`. If it shows an approval prompt, approve one request at a time automatically via `hc keys` unless clearly harmful, destructive, or requiring human auth (for Claude trust dialogs, send `hc keys <child> down` then separately `hc keys <child> enter`), without waiting for user confirmation. Re-read `hc read --lines 30 <child>` after every approval to catch follow-up dialogs and confirm startup brief delivery before running `wait` or ending your turn; if the screen shows a question or stalled state instead of an approval prompt, answer or diagnose before sending keys.
 [no-spawn] - Subagents: you may not start any.
 [not-blind] - To finish or when stuck: write your full answer to {{report}}, then run `{{bin}} done` (add `--status
 [not-blind]   PASS|ISSUES|BLOCKED` when the task asks for a verdict), then end your turn. Nobody reads your chat reply, and ending

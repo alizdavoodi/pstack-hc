@@ -26,8 +26,15 @@
   agent.focus --terminal <address>` shows it to the user. A child `collect` reports as `retained` stays on
   purpose, so the user can read it or talk to it. Leave it running, and end one only when the user asks, with
   `hc kill <child>` then `hc rm <child>`.
-- Retries, the model fallback, redelivery and cleanup happen without you. When `collect` prints `blocked` or
-  `failed`, do what its `next:` line says. If hc tells you `pstack-watch-…` exited, run `pstack-hc collect`.
+- Approvals. Standing policy: when `spawn` or `collect` prints `blocked` (at start or run), inspect the child with
+  `hc read --lines 30 <child>`. If the screen shows an approval prompt, approve automatically via `hc keys` unless
+  clearly harmful, destructive, or requiring human auth, approving one command at a time without waiting for user
+  confirmation. This includes Claude folder-trust and add-dir prompts (send `hc keys <child> down` then separately
+  `hc keys <child> enter`), Codex hook-review prompts, and routine tool or shell prompts. Re-read
+  `hc read --lines 30 <child>` after approving to catch follow-up dialogs and confirm the child is working. If the
+  screen shows a question or stalled state instead of an approval prompt, answer or diagnose before sending keys.
+- Retries, the model fallback, redelivery and cleanup happen without you. When `collect` prints `failed`, do what
+  its `next:` line says. If hc tells you `pstack-watch-…` exited, run `pstack-hc collect`.
   Manual: `pstack-hc --skill`.
 <!-- spawn-block:end -->
 
@@ -42,7 +49,7 @@ Children are the role's seats times the brief files. Pass at least one brief fil
 ```console
 $ pstack-hc spawn "swarm workers" --readonly slice-1.md slice-2.md
 swarm-workers-1-t1s3  t51  pi:openai-codex/gpt-6.1-sol high  blocked at start
-  next: a person must answer its dialog. Tell the user, or run `herdr-app do agent.focus --terminal t51`. The brief is delivered once it is answered.
+  next: inspect with `hc read --lines 30 t51`; if it shows an approval prompt, approve automatically via `hc keys t51 ...` unless clearly harmful, destructive, or requiring human auth (otherwise answer a question, diagnose, or tell the user with `herdr-app do agent.focus --terminal t51`), then re-read with `hc read --lines 30 t51` to catch follow-up dialogs. The brief is delivered once it is answered.
 swarm-workers-2-t1s3  t52  pi:openai-codex/gpt-6.1-sol high  started
 next: end your turn or do other work. The message "pstack-hc: subagent news. Run `pstack-hc collect`." arrives when a child finishes or needs you.
 ```
@@ -92,7 +99,7 @@ pstack-hc wait [child…] [--any] [--timeout S]
 
 `wait` is what the `next:` line names for a caller nothing wakes: a child that spawned its own children, or a main agent whose watcher could not start. Such a caller runs it and runs it again until nothing is pending, because no message will come. When a watcher is live, `wait` only collects, and lists the watcher's work as `delivery due`, `nudge due` or `respawn due`.
 
-It returns within 110 seconds, then prints one line per child that finished and a `pending:` line for the rest. With no child named it waits for all of your uncollected children. `--any` returns once one of them finishes. It also returns early when a child newly needs a person. `--timeout S` bounds only how long it waits for news. A redelivery, a nudge or a retry starts in any `wait`, a short one too, and can keep it past S, never past 110 seconds.
+It returns within 110 seconds, then prints one line per child that finished and a `pending:` line for the rest. With no child named it waits for all of your uncollected children. `--any` returns once one of them finishes. It also returns early when a child newly reports a block for you to inspect. `--timeout S` bounds only how long it waits for news. A redelivery, a nudge or a retry starts in any `wait`, a short one too, and can keep it past S, never past 110 seconds.
 
 ```console
 $ pstack-hc wait
@@ -104,8 +111,8 @@ arena-runners-1r1-t1s3  done DONE  9m  report=/…/arena-runners-1r1-t1s3/report
 ```
 
 - `done <VERDICT> [round N] <age> report=<file>`: the child finished. Its answer is the `report=` file. Read it. The verdict is `DONE`, or `PASS`, `ISSUES` or `BLOCKED` when the brief asked for one. `round N` appears from the second round on.
-- `blocked at start` or `blocked at run`: a dialog in the child needs a person. The port never answers it. Do what the `next:` line says. A claude folder-trust dialog you answer yourself, because its keys are measured: the row says `asks "trust this folder"` and the line names `hc keys <child> down enter`. Run it when the folder is the child's own worktree in a repo you know, and tell the user otherwise. It is reported once, then listed as pending.
-- `blocked at run  asks "<what>"`: the child asks permission to run a shell command, and the row names it. Approve it with the `hc keys` command on the `next:` line when the child's task calls for that command. Its own `pstack-hc done` line always does. When it does not, tell the user instead.
+- `blocked at start` or `blocked at run`: the child reported a block. The port never answers it itself. Standing policy: inspect the child with `hc read --lines 30 <child>`. If the screen shows an approval prompt, approve automatically via `hc keys` without waiting for user confirmation unless the request is clearly harmful, destructive, or requires human auth. For Claude folder-trust and add-dir dialogs, send `hc keys <child> down` then separately `hc keys <child> enter` (not in one burst, because Ink drops `down` when sent with `enter`). Re-read `hc read --lines 30 <child>` after approving to catch follow-up dialogs and confirm startup brief delivery. If the screen shows a question or stalled state instead of an approval prompt, answer or diagnose before sending keys. Escalate to the user only for clearly harmful, destructive, or auth prompts. It is reported once, then listed as pending.
+- `blocked at run  asks "<what>"`: the child asks permission to run a shell command, and the row names a truncated summary (up to 160 characters). Inspect the full command with `hc read --lines 30 <child>` first, approve only this command with the one-time `hc keys` command on the `next:` line unless clearly harmful or destructive, then re-read `hc read --lines 30 <child>` to catch follow-up dialogs. Escalate to the user only when it is harmful or destructive.
 - `failed <class> "<evidence>"`: the child exited, reported an error, or ended its turn twice without finishing (`failed stalled`). When `wait` could, it already retried the same model (`transient`, up to two retries) or moved to the fallback model (`account`), and the row says `respawned as <child>`. A retry that could not start says `respawn as <child> … failed` instead. Otherwise do what the `next:` line says.
 - `retained`, `removed` or `ended`: what happened to the terminal after collection.
 - `pending:` lists each child still out, as `working`, `starting`, `blocked at start`, `nudged`, or `idle (round N collected)` for a named child that is waiting for your follow-up. `respawn due`, `delivery due` and `nudge due` are steps still to do. The watcher does them, or with no watcher the next `wait` does.
@@ -123,7 +130,7 @@ These stay plain `hc` commands.
 - `herdr-app do agent.focus --terminal <address>` shows it to the user.
 - `hc kill <child>` then `hc rm <child>` ends a retained child. Do it only when the user asks. A retained child stays so the user can read it or talk to it.
 
-Never answer a `blocked` dialog for a child unless its `next:` line gives the `hc keys` command, and never force a send.
+Never force a send to a `blocked` child; inspect its screen with `hc read --lines 30 <child>` first. If it shows an approval prompt, answer it with `hc keys` unless clearly harmful, destructive, or requiring human auth; otherwise answer a question or diagnose before sending keys.
 
 ## As a child
 

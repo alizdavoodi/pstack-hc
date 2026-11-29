@@ -11,7 +11,7 @@ type Line = { level: "ok" | "warn" | "FAIL"; text: string };
 
 const CLIS = Object.keys(PROFILES) as CliName[];
 
-// DESIGN.md "The whole config file". setup drops each seat whose CLI or model this machine lacks.
+// setup drops each seat whose CLI or model this machine lacks.
 const TEMPLATE = `# ~/.config/pstack-hc/config.toml. One file for every main CLI.
 budget    = "large"    # effort for seats that name none: unlimited=max large=xhigh medium=high small=medium
 approvals = "auto"     # nobody clicks for a child: auto | full. Under auto an omp child asks before each shell command

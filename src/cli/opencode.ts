@@ -47,7 +47,7 @@ export const opencode: CliProfile = {
     // `--standalone` gives the child a private server, so this config applies to it and not to a shared background service.
     // A state folder nothing has written to holds no saved variant, so the seat's `#variant` stands; HC_SOCKET keeps `hc` in
     // that child on this core, which the moved folder would otherwise hide. With no socket the line stays as it was, and the
-    // operator's saved variant still wins (DESIGN.md Tradeoffs).
+    // operator's saved variant still wins.
     return [
       "env", `OPENCODE_CONFIG_CONTENT=${JSON.stringify(config)}`,
       ...(o.hcSocket === undefined ? [] : [`XDG_STATE_HOME=${join(o.dir, "xdg-state")}`, `HC_SOCKET=${o.hcSocket}`]),
