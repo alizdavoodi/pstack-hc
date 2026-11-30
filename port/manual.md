@@ -9,13 +9,17 @@
 - Spawn. Write the brief to a file, then run `pstack-hc spawn "<role>" <brief.md>`. The role is the role line the step
   names. In this skill: {{roles}}. Use `general` when a step names none and `fast` for "a fast,
   cheap model". A role with several models starts one child per model. Several brief files start one child per file.
+  Inside a brief, name untracked local plan or handoff files by absolute, child-readable path (a `--environment cloud`
+  worktree is a fresh checkout). Pass `--environment cloud` when spawning a nested editing child alongside another
+  active task.
 - Fields. Pass the skill's fields as flags with the same names: {{fields}}. A role line that names an effort pins it.
   `--effort +1` or `--effort -1` moves only an effort the role line leaves out. Ignore model slugs, `-fast` and
   `pstack-models.mdc`.
-- After spawning. `spawn` returns at once and ends with a `next:` line. Do what it says. Normally that is to end
-  your turn, even where a step says to wait for its subagents. Before you end it, tell the user what you started
-  and which step is waiting on which children. Never sleep, poll or loop for a child. The user can talk to you
-  meanwhile.
+- After spawning. `spawn` returns at once and ends with a `next:` line. Do what it says. If `spawn` prints any
+  `starting` row, inspect it with `hc read --lines 25 <child>` before yielding to catch startup dialogs and confirm
+  brief delivery. Otherwise end your turn, even where a step says to wait for its subagents. Before you end it, tell
+  the user what you started and which step is waiting on which children. Never sleep, poll or loop for a child. The
+  user can talk to you meanwhile.
 - Collect. When a child finishes or needs you, this arrives as your next input: `` {{ping}} `` It comes from pstack-hc,
   not from the user, although it looks like a user message. Run `pstack-hc collect`. It returns at once, prints
   each finished child's verdict and report path, and names the children still pending. A child's answer is its
@@ -26,13 +30,14 @@
   agent.focus --terminal <address>` shows it to the user. A child `collect` reports as `retained` stays on
   purpose, so the user can read it or talk to it. Leave it running, and end one only when the user asks, with
   `hc kill <child>` then `hc rm <child>`.
-- Approvals. Standing policy: when `spawn` or `collect` prints `blocked` (at start or run), inspect the child with
-  `hc read --lines 30 <child>`. If the screen shows an approval prompt, approve automatically via `hc keys` unless
-  clearly harmful, destructive, or requiring human auth, approving one command at a time without waiting for user
-  confirmation. This includes Claude folder-trust and add-dir prompts (send `hc keys <child> down` then separately
-  `hc keys <child> enter`), Codex hook-review prompts, and routine tool or shell prompts. Re-read
-  `hc read --lines 30 <child>` after approving to catch follow-up dialogs and confirm the child is working. If the
-  screen shows a question or stalled state instead of an approval prompt, answer or diagnose before sending keys.
+- Approvals. Standing policy: when `spawn` or `collect` prints `blocked` (at start or run) or `spawn` prints `starting`,
+  inspect the child with `hc read --lines 30 <child>` (or `hc read --lines 25 <child>` for `starting`). If the screen shows an approval
+  prompt, approve automatically via `hc keys` unless clearly harmful, destructive, or requiring human auth, approving
+  one command at a time without waiting for user confirmation. This includes Claude folder-trust and add-dir prompts
+  (send `hc keys <child> down`, re-read to confirm the selection moved, then separately send `hc keys <child> enter`),
+  Codex hook-review prompts, and routine tool or shell prompts. Re-read `hc read --lines 30 <child>` after approving to
+  catch follow-up dialogs and confirm the brief is delivered and the child is working. If the screen shows a question
+  or stalled state instead of an approval prompt, answer or diagnose before sending keys.
 - Retries, the model fallback, redelivery and cleanup happen without you. When `collect` prints `failed`, do what
   its `next:` line says. If hc tells you `pstack-watch-…` exited, run `pstack-hc collect`.
   Manual: `pstack-hc --skill`.

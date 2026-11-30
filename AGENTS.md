@@ -8,8 +8,9 @@
 - A translated Cursor term goes in `port/terms.mjs` (`PORT_TERMS`, `ROWS`). A spawn field goes in `FIELDS` there and as a flag in the `COMMANDS` table of `src/main.ts`.
 - A patch to upstream text goes in `port/patches.mjs` as an exact find and replace. Gate G7 fails when the text moves, which is the point.
 - A step that asks in prose for a worktree per child gets a patch that names `--environment cloud` there, keeping upstream's fallback. G5 fails until it does.
-- A `pstack-hc` flag or command goes in `COMMANDS` in `src/main.ts` and in `port/manual.md`. Gate G11 fails when the two disagree.
+- A `pstack-hc` flag or command goes in `COMMANDS` in `src/main.ts` and in `port/manual.md`. Gate G11 fails when the two disagree, or when `port/contract.md` names a command or flag `COMMANDS` lacks.
 - Port-owned prose lives only in `port/`.
+- Local operational guardrails (from `/reflect` or post-mortems) follow a 3-tier order: fix in `src/` with a test first; else add general child or spawning rules to `port/contract.md` or the spawn block in `port/manual.md` (with a `{ sha256, guards }` watch in `port/acks.json` when overlapping an upstream file); use `port/patches.mjs` plus a `{ sha256, guards }` entry in `port/acks.json` only when a rule must sit at a specific upstream playbook step. On `sync-upstream`, reconcile each triggered `guards` entry as keep, adapt, or retire.
 - Only `src/hc.ts` executes `hc`. Only `src/child.ts` runs git and names a file in a state dir. Only `src/main.ts` prints or sets an exit code.
 - The generator reads the spawn-block span out of `port/manual.md`. It is the only copy of that text.
 - The procedure for moving the upstream pin is the `sync-upstream` skill in `.agents/skills/`.

@@ -749,6 +749,12 @@ export const blockedRows = (cells: readonly string[], t: Terminal, at: "start" |
   return [[...cells, `blocked at ${at}`, ...(ask === null ? [] : [`asks ${quote(ask)}`])], nextBlocked(t, at, watched, ask === null ? undefined : p.approve, trust)];
 };
 
+/** A starting child's row and its inspection `next:` line, because startup dialogs can hold a child in `starting` before brief delivery. */
+export const startingRows = (cells: readonly string[], t: Terminal): [string[], string] => [
+  [...cells, "starting"],
+  `  next: inspect with \`hc read --lines 25 ${t}\` before yielding; if a benign startup dialog is shown, send one key, re-read to confirm the selection moved, then send \`enter\` and re-read for follow-up dialogs until the brief is delivered and work starts.`,
+];
+
 /** Rows padded into their first `padded` columns; a plain string row (a `next:` line) is left alone. */
 export function table(rows: readonly (readonly string[] | string)[], padded = Infinity): string {
   const cols = rows.filter((r): r is readonly string[] => typeof r !== "string");
@@ -818,6 +824,7 @@ export async function spawnCommand(flags: SpawnFlags, env: Env, handoff?: SpawnH
   const h = handoff ? await handoff(self, port.bin) : null;
   const results = await spawn(planned.map((x) => x.launch), tasks, port.contract, port.pstack);
   const rows: (string[] | string)[] = [];
+  let hasStarting = false;
   let ok = true;
   for (const r of results) {
     const l = r.launch;
@@ -825,8 +832,8 @@ export async function spawnCommand(flags: SpawnFlags, env: Env, handoff?: SpawnH
       + (flags.effort !== null && l.seat.pinned ? " (effort pinned by role; --effort ignored)" : "");
     const where = l.isolate ? [`cwd=${l.cwd}`] : [];
     if (!r.started) { ok = false; rows.push([l.name, "-", seat, ...where, `failed to launch: ${r.reason ?? "unknown"}`]); continue; }
-    // hc still waits for it to become ready. The watcher or `wait` reports a dialog it finds, as for any blocked child.
-    if (r.started.sent === null) { rows.push([l.name, r.started.terminal, seat, ...where, "starting"]); continue; }
+    // hc still waits for it to become ready; tell the caller to inspect it in case a startup dialog is waiting.
+    if (r.started.sent === null) { hasStarting = true; rows.push(...startingRows([l.name, r.started.terminal, seat, ...where], r.started.terminal)); continue; }
     const t = r.started.sent ? null : await hc.get(r.started.terminal);
     if (!r.started.sent && !t?.live) {
       // A process that exited before taking its brief has no dialog to answer. Its last screen line is its error.
@@ -845,5 +852,6 @@ export async function spawnCommand(flags: SpawnFlags, env: Env, handoff?: SpawnH
       rows.push(...blockedRows([l.name, r.started.terminal, seat, ...where], r.started.terminal, "start", h?.ping, l.seat.cli, permissionAsk(t)));
     } else rows.push([l.name, r.started.terminal, seat, ...where, "started"]);
   }
-  return { code: ok ? 0 : 1, text: table(h && results.some((r) => r.started) ? [...rows, h.next] : rows) };
+  const finalNext = h && hasStarting ? h.next.replace(/^next: /, "next: after inspecting the starting children above, ") : h?.next;
+  return { code: ok ? 0 : 1, text: table(finalNext && results.some((r) => r.started) ? [...rows, finalNext] : rows) };
 }

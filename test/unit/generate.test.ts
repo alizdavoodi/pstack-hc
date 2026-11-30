@@ -120,12 +120,35 @@ describe("generate.mjs", () => {
     expect(readFileSync(join(r.out, "skills/how/SKILL.md"), "utf8")).toContain("same names: `--readonly`, `--environment`.");
   });
 
-  test("G11 passes on the real manual and fails on a flag it lacks", () => {
+  test("G3 accepts a named { sha256, guards } entry and names what it guards on drift", () => {
+    const ok = run({
+      port: "acks.json",
+      edit: (s) => {
+        const a = JSON.parse(s);
+        return JSON.stringify({ "docs/harness/claude-code.md": { sha256: a["docs/harness/claude-code.md"], guards: "port/contract.md: test rule" } });
+      },
+    });
+    expect(ok.code, ok.stdout).toBe(0);
+    const drifted = run({
+      port: "acks.json",
+      edit: () => JSON.stringify({ "docs/harness/claude-code.md": { sha256: "0".repeat(64), guards: "port/contract.md: test rule" } }),
+    });
+    expect(drifted.code, drifted.stdout).toBe(1);
+    expect(drifted.stdout).toContain("FAIL G3 acks: upstream docs/harness/claude-code.md changed");
+    expect(drifted.stdout).toContain("[guards: port/contract.md: test rule]");
+  });
+
+  test("G11 passes on the real manual and contract, and fails on a flag either lacks", () => {
     const manual = readFileSync(join(ROOT, "port/manual.md"), "utf8");
-    expect(manualGate(manual, COMMANDS, FIELDS)).toEqual([]);
-    const planted = manualGate(manual.replace("`--may-spawn`", "`--may-spawnx`"), COMMANDS, FIELDS);
+    const contract = readFileSync(join(ROOT, "port/contract.md"), "utf8");
+    expect(manualGate(manual, COMMANDS, FIELDS, contract)).toEqual([]);
+    const planted = manualGate(manual.replace("`--may-spawn`", "`--may-spawnx`"), COMMANDS, FIELDS, contract);
     expect(planted.join("\n")).toContain("G11 manual: port/manual.md names --may-spawnx");
-    expect(manualGate(manual, COMMANDS, { ...FIELDS, worktree: "--worktree" }).join("\n")).toContain("FIELDS maps worktree");
+    const badContractFlag = manualGate(manual, COMMANDS, FIELDS, contract.replace("`--environment cloud`", "`--isolate-now`"));
+    expect(badContractFlag.join("\n")).toContain("G11 contract: port/contract.md names --isolate-now");
+    const badContractCmd = manualGate(manual, COMMANDS, FIELDS, contract.replace("`{{bin}} done`", "`{{bin}} finish`"));
+    expect(badContractCmd.join("\n")).toContain("G11 contract: port/contract.md names `pstack-hc finish`");
+    expect(manualGate(manual, COMMANDS, { ...FIELDS, worktree: "--worktree" }, contract).join("\n")).toContain("FIELDS maps worktree");
   });
 
   test("port roles agree with src/roles.ts", () => {

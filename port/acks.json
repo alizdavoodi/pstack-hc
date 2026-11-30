@@ -4,5 +4,9 @@
   "skills/setup-pstack/SKILL.md ### 5.": "706ad8d8c2e2f7de54d8a42e16aa359c7a4ea004f21968ad368edd7b87bbfcfc",
   "skills/poteto-mode/SKILL.md ## Subagents": "1a8342041ca8af58e7e9dcaca1f1ed5bc0f93c279f093934bc0f84453f56106e",
   "skills/swarm/SKILL.md ## Phase B": "0a1da2a6ac44f046f872cafe746e8f56764fcb89c48f9a431f17e9e72b4195f8",
-  "skills/arena/SKILL.md ## Phase C": "b997b50e5c036f99db09946e8543744cc0b82a5c29464545246e39d4f21d2627"
+  "skills/arena/SKILL.md ## Phase C": "b997b50e5c036f99db09946e8543744cc0b82a5c29464545246e39d4f21d2627",
+  "skills/poteto-mode/worker.md": {
+    "sha256": "d051060527ab1649fb1e69d1e7d416950264f9955c3de3635c0d63569f1b90d8",
+    "guards": "port/contract.md: bounded long-command rule"
+  }
 }

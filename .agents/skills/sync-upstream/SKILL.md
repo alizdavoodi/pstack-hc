@@ -36,7 +36,7 @@ Each `FAIL` line ends with `… <the port to make>`. Make that port, then rerun.
 | Gate | Port |
 | --- | --- |
 | G2 terms | the TERMS parser in `generate.mjs` |
-| G3 acks | port the upstream change into the rule that encodes it (role kinds, budget levels, verdict words, pool pick, the effort rule, the spawn fields), then set the printed hash in `port/acks.json`. Editing the hash is the acknowledgment, so never set it without the port. |
+| G3 acks | port the upstream change into the rule that encodes it (role kinds, budget levels, verdict words, pool pick, the effort rule, the spawn fields), or for a `{ sha256, guards }` entry review the guarded port rule (keep, adapt, or retire it), then set the printed hash in `port/acks.json`. Editing the hash is the acknowledgment, so never set it without the port or review. |
 | G4 coverage | a `ROWS` entry in `port/terms.mjs` |
 | G5 spawn census | `ROLE_KIND` or `FIELDS` in `port/terms.mjs`, plus a spawn flag in `COMMANDS` of `src/main.ts` and `port/manual.md` |
 | G6 roles | the roles parser in `generate.mjs`, or `ROLE_KIND` |

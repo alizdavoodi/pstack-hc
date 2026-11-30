@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Refused, blockedRows, childName, composeBrief, done, launchEnv, plan, readChildFiles, respawnLaunch, systemPrompt, writeMarker } from "../../src/child.ts";
+import { Refused, blockedRows, childName, composeBrief, done, launchEnv, plan, readChildFiles, respawnLaunch, startingRows, systemPrompt, writeMarker } from "../../src/child.ts";
 import type { Launch, PlanInput, SpawnFlags } from "../../src/child.ts";
 import { PROFILES, type CliProfile } from "../../src/cli/index.ts";
 import type { AbsPath, Config } from "../../src/config.ts";
@@ -124,6 +124,7 @@ test("the brief fills every placeholder and ends with the task verbatim", () => 
 test("each contract tag keeps its line only when it holds", () => {
   const plain = brief({});
   expect(plain).toContain("- Work in /repo.");
+  expect(plain).toContain("- Long commands: run them in the foreground with an explicit timeout");
   expect(plain).toContain("- Subagents: you may not start any.");
   for (const absent of ["agents/", "poteto-mode", "worktree", "Change no file", "spawn`", "Subagent approvals:"]) expect(plain).not.toContain(absent);
 
@@ -131,9 +132,14 @@ test("each contract tag keeps its line only when it holds", () => {
   expect(p, "codex cannot load the agent file, so the brief names it").toContain("- Read /nix/pstack/agents/poteto-agent.md in full before any work.");
   expect(p).toContain("- Read /nix/pstack/skills/poteto-mode/SKILL.md in full");
   expect(p).toContain("- Subagents: only with `/nix/out/bin/pstack-hc spawn`, never your built-in tool. Wherever a skill says `pstack-hc`, run /nix/out/bin/pstack-hc.");
-  expect(p).toContain("- Subagent approvals: when a child reports `blocked`, inspect with `hc read --lines 30 <child>`.");
+  expect(p).toContain("pass `--environment cloud` when spawning a nested editing child alongside another active task.");
+  expect(p).toContain("- Subagent approvals: when a child reports `blocked`, inspect with `hc read --lines 30 <child>`; also inspect every `starting` child with `hc read --lines 25 <child>` before yielding.");
   expect(p).toContain("Re-read `hc read --lines 30 <child>` after every approval");
   expect(p).not.toContain("you may not start any");
+
+  const [sRow, sNext] = startingRows(["general-1-t1s3", "t9", "claude:opus xhigh"], "t9" as Terminal);
+  expect(sRow).toEqual(["general-1-t1s3", "t9", "claude:opus xhigh", "starting"]);
+  expect(sNext).toContain("inspect with `hc read --lines 25 t9` before yielding");
 
   for (const cli of ["claude", "pi", "omp"] as const) {
     const b = brief({ subagentType: "poteto-agent" }, { seats: [{ ...claude, cli }], cfg });

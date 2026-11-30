@@ -146,12 +146,20 @@ export async function build(src, out, portDir) {
   const genText = existsSync(join(src, UPSTREAM_GENERATOR)) ? readFileSync(join(src, UPSTREAM_GENERATOR), "utf8") : undefined;
   const { TERMS, ROUTE_KEY } = terms(genText, problems);
 
-  for (const [key, want] of Object.entries(acks)) {
+  for (const [key, entry] of Object.entries(acks)) {
+    const want = typeof entry === "string" ? entry : entry.sha256;
+    const guards = typeof entry === "string" ? null : entry.guards ?? null;
     const at = key.indexOf(" ");
     const [path, heading] = at < 0 ? [key, null] : [key.slice(0, at), key.slice(at + 1)];
     const body = text(path) === undefined ? null : heading ? section(text(path), heading) : text(path);
     const got = body === null ? "gone" : sha256(body);
-    if (got !== want) problems.push(`G3 acks: upstream ${key} changed (sha256 now ${got}) … port the change into the rule that encodes it, then set that hash in port/acks.json`);
+    if (got !== want) {
+      problems.push(
+        guards
+          ? `G3 acks: upstream ${key} changed (sha256 now ${got}) [guards: ${guards}] … review the guarded rule (keep, adapt, or retire), then set that hash in port/acks.json`
+          : `G3 acks: upstream ${key} changed (sha256 now ${got}) … port the change into the rule that encodes it, then set that hash in port/acks.json`,
+      );
+    }
   }
 
   const roleList = roles(text(SETUP), port, problems);
@@ -264,15 +272,20 @@ export async function build(src, out, portDir) {
   return { files, census: `terms ${all.length + (ROUTE_KEY ? 1 : 0)}, skills ${skills.length}, wrapped ${wrapped} (spawning ${spawning}), links rewritten ${rewritten}, adapter pointers removed ${pointers}, dangling 0, residue ${residue}, roles ${roleList.length}` };
 }
 
-/** G11: every `pstack-hc` command and flag the manual names exists in COMMANDS, the reverse, and every FIELDS flag is a spawn flag. Run by the unit test, which can import src/main.ts. */
-export function manualGate(manual, commands, fields) {
+/** G11: every `pstack-hc` command and flag the manual names exists in COMMANDS, the reverse, every FIELDS flag is a spawn flag, and any command/flag named in port/contract.md exists in COMMANDS. Run by the unit test, which can import src/main.ts. */
+export function manualGate(manual, commands, fields, contract = "") {
   const problems = [];
-  // A double-backtick span quotes text that holds backticks, such as the ping.
-  const spans = [...manual.matchAll(/```[^\n]*\n([\s\S]*?)```|`` ([\s\S]+?) ``|`([^`]+)`/g)].flatMap((m) => (m[1] !== undefined ? m[1].split("\n") : [m[2] ?? m[3]]));
-  // hc, herdr-app and git have flags of their own, which COMMANDS does not list.
-  const ours = spans.map((s) => s.replace(/(?<![\w-])(?:hc|herdr-app|git) [^`]*/g, ""));
-  const named = new Set(ours.flatMap((s) => [...s.matchAll(/(?:^|[\s[])(--[a-z][a-z-]*)/g)].map((m) => m[1])));
-  const cmds = new Set(ours.flatMap((s) => [...s.matchAll(/pstack-hc ([a-z]+)/g)].map((m) => m[1])));
+  const extract = (doc) => {
+    // A double-backtick span quotes text that holds backticks, such as the ping.
+    const spans = [...doc.matchAll(/```[^\n]*\n([\s\S]*?)```|`` ([\s\S]+?) ``|`([^`]+)`/g)].flatMap((m) => (m[1] !== undefined ? m[1].split("\n") : [m[2] ?? m[3]]));
+    // hc, herdr-app, git, and pgrep have flags of their own, which COMMANDS does not list.
+    const ours = spans.map((s) => s.replace(/(?<![\w-])(?:hc|herdr-app|git|pgrep) [^`]*/g, ""));
+    return {
+      named: new Set(ours.flatMap((s) => [...s.matchAll(/(?:^|[\s[])(--[a-z][a-z-]*)/g)].map((m) => m[1]))),
+      cmds: new Set(ours.flatMap((s) => [...s.matchAll(/(?:pstack-hc|\{\{bin\}\}) ([a-z]+)/g)].map((m) => m[1]))),
+    };
+  };
+  const { named, cmds } = extract(manual);
   const flags = new Set(Object.values(commands).flatMap((c) => Object.keys(c.flags)));
   for (const f of named) if (!flags.has(f) && f !== "--skill" && f !== "--help") problems.push(`G11 manual: port/manual.md names ${f}, which no command in COMMANDS has … add it to src/main.ts or drop it from the manual`);
   for (const f of flags) if (!named.has(f)) problems.push(`G11 manual: COMMANDS has ${f}, which port/manual.md never names … document it in port/manual.md`);
@@ -280,6 +293,11 @@ export function manualGate(manual, commands, fields) {
   for (const c of Object.keys(commands)) if (!cmds.has(c)) problems.push(`G11 manual: COMMANDS has ${c}, which port/manual.md never shows as \`pstack-hc ${c}\` … document it in port/manual.md`);
   for (const [field, flag] of Object.entries(fields)) {
     if (flag && !(flag in (commands.spawn?.flags ?? {}))) problems.push(`G11 manual: FIELDS maps ${field} to ${flag}, which spawn does not parse … add it to COMMANDS.spawn in src/main.ts`);
+  }
+  if (contract) {
+    const c = extract(contract);
+    for (const f of c.named) if (!flags.has(f) && f !== "--skill" && f !== "--help") problems.push(`G11 contract: port/contract.md names ${f}, which no command in COMMANDS has … add it to src/main.ts or drop it from the contract`);
+    for (const cmd of c.cmds) if (!(cmd in commands)) problems.push(`G11 contract: port/contract.md names \`pstack-hc ${cmd}\`, which COMMANDS lacks … add it to src/main.ts or drop it from the contract`);
   }
   return problems;
 }
