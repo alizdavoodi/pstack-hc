@@ -13,7 +13,9 @@ hc=$(command -v hc)
 
 L=$root/.pstack/live/script
 rm -rf "$L"
-mkdir -p "$L/config" "$L/state" "$L/bin"
+mkdir -p "$L/config" "$L/state" "$L/bin" "$L/briefs"
+# The briefs name {{root}}, so a run from a worktree or another clone reads its own checkout, not this one.
+for f in count-ts first-line; do sed "s#{{root}}#$root#g" "$root/verify/fixtures/$f.md" > "$L/briefs/$f.md"; done
 # hc finds its core socket and its templates under the XDG dirs, so it keeps the real ones while pstack-hc gets scratch ones.
 ln -s "${XDG_CONFIG_HOME:-$HOME/.config}/herdr-core" "$L/config/herdr-core"
 printf '#!/bin/sh\nexec env XDG_STATE_HOME="%s" XDG_CONFIG_HOME="%s" "%s" "$@"\n' \
@@ -58,7 +60,7 @@ wait_all() {
 report() { cat -- "$(echo "$1" | /usr/bin/grep -o 'report=[^ ]*' | head -1 | cut -d= -f2)" 2>/dev/null; }
 
 echo "== a single-seat child, retained, then a second round"
-out=$(spawn fast "$root/verify/fixtures/count-ts.md")
+out=$(spawn fast "$L/briefs/count-ts.md")
 name=$(echo "$out" | awk 'NR==1{print $1}'); t=$(echo "$out" | awk 'NR==1{print $2}')
 has "spawn row says started" "$out" started
 check "hc parent is this agent" "$(field "$t" .parent)" "$HC_TERMINAL_ID"
@@ -80,7 +82,7 @@ hc kill "$t" >/dev/null; hc rm "$t" >/dev/null
 check "hc kill and rm end it" "$(field "$t" .state)" ""
 
 echo "== two briefs with --remove"
-out=$(spawn fast --remove "$root/verify/fixtures/count-ts.md" "$root/verify/fixtures/first-line.md")
+out=$(spawn fast --remove "$L/briefs/count-ts.md" "$L/briefs/first-line.md")
 check "two children started" "$(echo "$out" | /usr/bin/grep -c ' started$')" 2
 w=$(wait_all)
 check "both collected and removed" "$(echo "$w" | /usr/bin/grep -c 'done DONE.* removed$')" 2

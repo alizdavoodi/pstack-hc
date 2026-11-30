@@ -278,8 +278,8 @@ export function manualGate(manual, commands, fields, contract = "") {
   const extract = (doc) => {
     // A double-backtick span quotes text that holds backticks, such as the ping.
     const spans = [...doc.matchAll(/```[^\n]*\n([\s\S]*?)```|`` ([\s\S]+?) ``|`([^`]+)`/g)].flatMap((m) => (m[1] !== undefined ? m[1].split("\n") : [m[2] ?? m[3]]));
-    // hc, herdr-app, git, and pgrep have flags of their own, which COMMANDS does not list.
-    const ours = spans.map((s) => s.replace(/(?<![\w-])(?:hc|herdr-app|git|pgrep) [^`]*/g, ""));
+    // hc, herdr-app and git have flags of their own, which COMMANDS does not list.
+    const ours = spans.map((s) => s.replace(/(?<![\w-])(?:hc|herdr-app|git) [^`]*/g, ""));
     return {
       named: new Set(ours.flatMap((s) => [...s.matchAll(/(?:^|[\s[])(--[a-z][a-z-]*)/g)].map((m) => m[1]))),
       cmds: new Set(ours.flatMap((s) => [...s.matchAll(/(?:pstack-hc|\{\{bin\}\}) ([a-z]+)/g)].map((m) => m[1]))),

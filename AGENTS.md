@@ -44,12 +44,13 @@
 
 ## Markers and placeholders
 
-`port/manual.md` holds the spawn block between the lines `<!-- spawn-block:start -->` and `<!-- spawn-block:end -->`. Inside it the generator replaces these per skill.
+`port/manual.md` holds the spawn block between the lines `<!-- spawn-block:start -->` and `<!-- spawn-block:end -->`. Inside it the generator replaces these.
 
 | Placeholder | Value |
 | --- | --- |
 | `{{roles}}` | the skill's role names, each in backticks, comma separated |
 | `{{fields}}` | the skill's spawn fields as flags, each in backticks, comma separated |
+| `{{ping}}` | `PING` from `port/terms.mjs`, the watcher's message; G8 fails when the block does not quote it |
 
 `port/contract.md` is filled by `composeBrief` in `src/child.ts` for every launch. An ordinary child gets the parent's brief after `## Task`. A blind writer gets the destination folder and its spec path there, and its rules are its system prompt.
 

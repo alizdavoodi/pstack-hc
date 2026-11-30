@@ -733,7 +733,8 @@ const nextBlocked = (t: Terminal, at: "start" | "run", watched = false, approve:
   const then = watched ? (at === "start" ? "The brief is delivered once it is answered" : "The next message comes when it has news")
     : `Then \`pstack-hc wait\` ${at === "start" ? "delivers the brief" : "picks it up again"}`;
   if (trust) {
-    const keys = trust.map((k) => `\`hc keys ${t} ${k}\``).join(" then ");
+    // Ink drops a key that arrives in the same burst as the next one, so each key waits for the screen to show the last took.
+    const keys = trust.map((k) => `\`hc keys ${t} ${k}\``).join(`, re-read with \`hc read --lines 30 ${t}\` to confirm the selection moved, then separately `);
     return `  next: inspect with \`hc read --lines 30 ${t}\`; if it shows an approval prompt, approve automatically with ${keys} unless clearly harmful or destructive (otherwise answer, diagnose, or tell the user with \`herdr-app do agent.focus --terminal ${t}\`), then re-read with \`hc read --lines 30 ${t}\` to catch follow-up dialogs. ${then}.`;
   }
   return approve
