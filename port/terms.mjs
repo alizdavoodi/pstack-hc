@@ -46,7 +46,7 @@ export const ROWS = {
     'Another pstack skill (`/name` or "the **name** skill"): read `{{pstack}}/skills/<name>/SKILL.md` and follow it. When you tell the user to type one, write what `pstack-hc where invoke <name>` prints.',
   "`/loop`": "`/loop`: run `hc run --bg --name beat-<n> sleep <seconds>`. hc tells you when `beat-<n>` exits, which starts your next turn. Then run `hc rm beat-<n>`.",
   "`create-skill`": "`create-skill`: follow the authoring rules the step gives, and your CLI's own skill-authoring guide if it has one.",
-  "`cursor-team-kit`": "Skills from `cursor-team-kit` (`deslop`, `control-cli`, `control-ui`): run one when your CLI lists it, otherwise write `Skipped outside Cursor: <step>. cursor-team-kit is not installed.` and go on.",
+  "`cursor-team-kit`": "`deslop` is bundled at `{{pstack}}/skills/deslop/SKILL.md`; read and follow it directly (do not skip it). Other skills from `cursor-team-kit` (`control-cli`, `control-ui`): run one when your CLI lists it, otherwise write `Skipped outside Cursor: <step>. cursor-team-kit is not installed.` and go on.",
   "`mcps/`": "`mcps/`: the MCP servers your CLI lists.",
   "A Cursor restart": "A Cursor restart: a restart of your CLI.",
   "Cursor's own features":

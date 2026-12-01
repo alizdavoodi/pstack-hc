@@ -23,6 +23,7 @@
 | `nix/home-manager.nix` | `programs.pstack-hc`: one link per skill in each CLI's skill folder |
 | `generate.mjs` | the generator and gates G2 to G10; exports `manualGate` (G11) for the unit test |
 | `port/acks.json` | the hashed upstream sections (G3) |
+| `port/companions.json` | the skills bundled from sibling upstream plugins, such as `cursor-team-kit/skills/deslop` |
 | `port/terms.mjs` | `SPAWN_KEYS`, `PORT_TERMS`, `ROWS`, `FIELDS`, `ROLE_KIND`, `PORT_ROLES` |
 | `port/patches.mjs` | `PATCHES`, `SETUP_SECTION` |
 | `port/manual.md` | the manual `pstack-hc --skill` prints, with the spawn block |

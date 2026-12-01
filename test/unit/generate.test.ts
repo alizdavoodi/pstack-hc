@@ -38,6 +38,7 @@ const UPSTREAM: Record<string, string> = {
     "---\nname: how\n---\n\n# How\n\nEvery spawn is a Task subagent with `readonly: true`. Explorers use the `how explorer` line. Prefer AskQuestion. See [arena](../arena/SKILL.md).\n",
   "pstack/skills/arena/SKILL.md":
     "---\nname: arena\n---\n\n# Arena\n\nUse the `arena runners` line.\n\nLast line.\n",
+  "cursor-team-kit/skills/deslop/SKILL.md": "---\nname: deslop\n---\n\n# Deslop\n\nRemove slop.\n",
   "pstack/skills/poteto-help/SKILL.md": `---\nname: poteto-help\n---\n\n# Help\n\nBefore.\n\n${POINTER.trimEnd()}\n\nAfter.\n`,
 };
 
@@ -61,7 +62,9 @@ function run(plant?: Plant) {
   writeFileSync(join(dir, "port/acks.json"), JSON.stringify({ "docs/harness/claude-code.md": createHash("sha256").update(adapter).digest("hex") }));
   if (plant) {
     const path = "file" in plant ? join(dir, "up", plant.file) : join(dir, "port", plant.port);
-    writeFileSync(path, plant.edit(readFileSync(path, "utf8")));
+    // A plant may add a file upstream lacks, such as a pstack skill that collides with a companion.
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, plant.edit(existsSync(path) ? readFileSync(path, "utf8") : ""));
   }
   const out = join(dir, "out");
   const p = Bun.spawnSync(["node", join(ROOT, "generate.mjs"), join(dir, "up"), out, join(dir, "port")]);
@@ -82,6 +85,7 @@ describe("generate.mjs", () => {
     expect(how, "the block quotes the watcher's PING").toContain(`arrives as your next input: \`\` ${PING} \`\` It comes from pstack-hc`);
     expect(how.replace(/\s+/g, " "), "the block keeps a retained child running until the user asks")
       .toContain("Leave it running, and end one only when the user asks");
+    expect(readFileSync(join(r.out, "skills/deslop/SKILL.md"), "utf8"), "the companion skill ships in the tree").toContain("# Deslop");
     expect(how, "escaping link is absolute").toContain(`](${join(r.out, "skills/arena/SKILL.md")})`);
     const roles = JSON.parse(readFileSync(join(r.out, "roles.json"), "utf8"));
     expect(roles.roles.map((r: { name: string; kind: string }) => `${r.name}=${r.kind}`)).toEqual([
@@ -103,6 +107,8 @@ describe("generate.mjs", () => {
     ["G10 adapter pointer", { file: "pstack/skills/arena/SKILL.md", edit: (s) => s + "\nSee the [adapter](../../docs/harness/claude-code.md).\n" }],
     ["G9 residue", { file: "pstack/skills/arena/SKILL.md", edit: (s) => s + "\nOpen it in Cursor.\n" }],
     ["G8 structure", { port: "manual.md", edit: (s) => s.replace("`` {{ping}} ``", "the ping") }, "no ping placeholder"],
+    ["G8 structure", { port: "companions.json", edit: (s) => s.replace('"deslop"', '"desloppify"') }, "companion missing upstream"],
+    ["G8 structure", { file: "pstack/skills/deslop/SKILL.md", edit: () => "---\nname: deslop\n---\n\n# Deslop\n" }, "companion collides with a pstack skill"],
     ["G8 structure", { port: "manual.md", edit: (s) => s.replace("Never sleep,", "Run `pstack-hc wait`. Never sleep,") }, "names wait"],
     ["G8 structure", { port: "manual.md", edit: (s) => s.replace("Never sleep,", "Repeat until none are pending. Never sleep,") }, "a polling loop"],
   ];
@@ -118,6 +124,14 @@ describe("generate.mjs", () => {
     const r = run({ file: "pstack/skills/how/SKILL.md", edit: (s) => s + "\nGive each explorer its own worktree with `--environment cloud`.\n" });
     expect(r.code, r.stdout).toBe(0);
     expect(readFileSync(join(r.out, "skills/how/SKILL.md"), "utf8")).toContain("same names: `--readonly`, `--environment`.");
+  });
+
+  test("a skill that names cursor-team-kit is told to run the bundled deslop, not to skip it", () => {
+    const r = run({ file: "pstack/skills/arena/SKILL.md", edit: (s) => s + "\nBefore commit, run deslop from cursor-team-kit.\n" });
+    expect(r.code, r.stdout).toBe(0);
+    const arena = readFileSync(join(r.out, "skills/arena/SKILL.md"), "utf8");
+    expect(arena).toContain(`\`deslop\` is bundled at \`${join(r.out, "skills/deslop/SKILL.md")}\`; read and follow it directly`);
+    expect(arena, "the skip line covers only the other cursor-team-kit skills").not.toContain("`deslop`, `control-cli`");
   });
 
   test("G3 accepts a named { sha256, guards } entry and names what it guards on drift", () => {

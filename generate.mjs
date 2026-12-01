@@ -143,6 +143,15 @@ export async function build(src, out, portDir) {
   const files = new Map(walk(pstack).map((p) => [relative(pstack, p), { bytes: readFileSync(p), exec: (statSync(p).mode & 0o111) !== 0 }]));
   const text = (p) => files.get(p)?.bytes.toString("utf8");
   const put = (p, s) => (files.get(p).bytes = Buffer.from(s));
+
+  // A companion is a skill from a sibling upstream plugin that pstack's playbooks invoke by name. Bundling it before the
+  // skill loop puts it through the same gates, rows and link rewriting as pstack's own skills.
+  for (const { plugin, skill } of JSON.parse(readFileSync(join(portDir, "companions.json"), "utf8"))) {
+    const dir = join(src, plugin, "skills", skill);
+    if (!existsSync(join(dir, "SKILL.md"))) problems.push(`G8 structure: companion skill ${plugin}/skills/${skill} is missing from upstream … remove or update it in port/companions.json`);
+    else if (files.has(`skills/${skill}/SKILL.md`)) problems.push(`G8 structure: upstream pstack now ships skills/${skill}, which collides with companion ${plugin}/skills/${skill} … remove it from port/companions.json`);
+    else for (const p of walk(dir)) files.set(`skills/${skill}/${relative(dir, p)}`, { bytes: readFileSync(p), exec: (statSync(p).mode & 0o111) !== 0 });
+  }
   const genText = existsSync(join(src, UPSTREAM_GENERATOR)) ? readFileSync(join(src, UPSTREAM_GENERATOR), "utf8") : undefined;
   const { TERMS, ROUTE_KEY } = terms(genText, problems);
 

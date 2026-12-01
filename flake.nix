@@ -12,10 +12,12 @@
       each = f: lib.genAttrs systems (s: f nixpkgs.legacyPackages.${s});
       source = files: lib.fileset.toSource { root = ./.; fileset = lib.fileset.unions files; };
       app = source [ ./generate.mjs ./port ./src ];
+      companions = map (c: c.skill) (builtins.fromJSON (builtins.readFile ./port/companions.json));
       tests = source [ ./generate.mjs ./port ./src ./test/unit ./package.json ./tsconfig.json ];
     in {
       # Read at eval time from the fetched source, so the home-manager module can list one link per skill without a build.
-      skillNames = builtins.attrNames (builtins.readDir "${upstream}/pstack/skills");
+      # Companions are skills generate.mjs bundles from sibling upstream plugins, listed in port/companions.json.
+      skillNames = builtins.attrNames (builtins.readDir "${upstream}/pstack/skills") ++ companions;
       upstreamRev = upstream.rev;
 
       packages = each (pkgs: {
