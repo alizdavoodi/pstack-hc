@@ -93,6 +93,10 @@ describe("agy launch argv", () => {
     permissions: { allow: baseAllow },
   });
   const fullSettings = JSON.stringify({ trustedWorkspaces: ["/repo"] });
+  const fullRoSettings = JSON.stringify({
+    trustedWorkspaces: ["/repo"],
+    permissions: { deny: ["write_file(/repo)"] },
+  });
   const roSettings = JSON.stringify({
     trustedWorkspaces: ["/repo"],
     allowNonWorkspaceAccess: false,
@@ -104,7 +108,7 @@ describe("agy launch argv", () => {
     ["auto", options(), ["agy", "--model", "gemini-4-neon", "--effort", "high", "--mode", "accept-edits", "--sandbox", "--settings", autoSettings]],
     ["full", options({ approvals: "full" }), ["agy", "--model", "gemini-4-neon", "--effort", "high", "--dangerously-skip-permissions", "--settings", fullSettings]],
     ["auto readonly", options({ readonly: true }), ["agy", "--model", "gemini-4-neon", "--effort", "high", "--mode", "accept-edits", "--sandbox", "--settings", roSettings]],
-    ["full readonly", options({ approvals: "full", readonly: true }), ["agy", "--model", "gemini-4-neon", "--effort", "high", "--mode", "accept-edits", "--sandbox", "--settings", roSettings]],
+    ["full readonly", options({ approvals: "full", readonly: true }), ["agy", "--model", "gemini-4-neon", "--effort", "high", "--dangerously-skip-permissions", "--settings", fullRoSettings]],
   ])("%s", (_, opts, argv) => {
     expect(agy.launch(s, opts)).toEqual(argv);
   });
@@ -205,6 +209,10 @@ describe("agy launch argv", () => {
       const full = parseSettings(agy.launch(s, options({ cwd: link, approvals: "full" })));
       expect(full.trustedWorkspaces).toEqual([canonical, link]);
       expect(full.permissions).toBeUndefined();
+
+      const fullRo = parseSettings(agy.launch(s, options({ cwd: link, approvals: "full", readonly: true })));
+      expect(fullRo.trustedWorkspaces).toEqual([canonical, link]);
+      expect(fullRo.permissions?.deny).toEqual([`write_file(${canonical})`, `write_file(${link})`]);
 
       const canonicalRo = parseSettings(agy.launch(s, options({ cwd: canonical, readonly: true })));
       expect(canonicalRo.trustedWorkspaces).toEqual([canonical]);

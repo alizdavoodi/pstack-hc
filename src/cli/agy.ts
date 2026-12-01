@@ -50,15 +50,20 @@ export const agy: CliProfile = {
     const passEffort = seat.effort !== null && !(seat.model !== null && EFFORT_SUFFIX.test(seat.model));
     const realCwd = canonicalPath(o.cwd);
     const cwdPaths = realCwd === o.cwd ? [o.cwd] : [realCwd, o.cwd];
-    // Measured (agy 1.5.18): `--dangerously-skip-permissions` and `toolPermission: "always-proceed"` auto-approve
-    // `BypassSandbox: true`. `--mode accept-edits --sandbox` with `allowNonWorkspaceAccess: false` and
-    // `toolPermission: "proceed-in-sandbox"` runs sandboxed commands unprompted, blocks silent sandbox escape, and
+    // Measured (agy 1.5.20): `--dangerously-skip-permissions` runs in auto/yolo mode without prompts while still
+    // enforcing `permissions.deny` for both `write_file` and `edit_file` (canonicalized `o.cwd` prevents symlink
+    // bypass; `treeChanged()` still guards shell writes). `--mode auto` is unavailable on this account and falls back
+    // to default mode. Under `approvals: "auto"`, `--mode accept-edits --sandbox` with `allowNonWorkspaceAccess: false`
+    // and `toolPermission: "proceed-in-sandbox"` runs sandboxed commands unprompted, blocks silent sandbox escape, and
     // requires Nix `read_file` grants plus canonicalized `o.cwd` for `permissions.deny`. Passing `--add-dir` lets
     // `agy` pick the alphabetically first workspace dir as `run_command`'s cwd (often `~/.local/state/...` instead of
     // `o.cwd`), so extra dirs are granted via `permissions.allow` instead.
     let approvalArgs: string[];
-    if (!o.readonly && o.approvals === "full") {
-      approvalArgs = ["--dangerously-skip-permissions", "--settings", JSON.stringify({ trustedWorkspaces: cwdPaths })];
+    if (o.approvals === "full") {
+      const settings = o.readonly
+        ? { trustedWorkspaces: cwdPaths, permissions: { deny: cwdPaths.map((p) => `write_file(${p})`) } }
+        : { trustedWorkspaces: cwdPaths };
+      approvalArgs = ["--dangerously-skip-permissions", "--settings", JSON.stringify(settings)];
     } else {
       const runDir = dirname(o.dir);
       const gitPaths = o.git
