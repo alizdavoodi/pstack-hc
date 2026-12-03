@@ -8,5 +8,9 @@
   "skills/poteto-mode/worker.md": {
     "sha256": "d051060527ab1649fb1e69d1e7d416950264f9955c3de3635c0d63569f1b90d8",
     "guards": "port/contract.md: bounded long-command rule"
+  },
+  "skills/swarm/SKILL.md ## Phase C": {
+    "sha256": "5ec2a0d525eede9ab6ffa983ce98e37d34b90968a5dd92f0829e87ebfce95462",
+    "guards": "port/patches.mjs: pause after two consecutive ISSUES in the same failure class"
   }
 }

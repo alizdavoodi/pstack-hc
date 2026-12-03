@@ -89,6 +89,14 @@ export const PATCHES = {
       replace: "give each worker its own worktree and branch, which `--environment cloud` on `pstack-hc spawn` makes",
     },
   ],
+  // Guardrail from red-team swarm post-mortem: two consecutive ISSUES in the same failure class mean pause and test the premise.
+  "skills/swarm/SKILL.md": [
+    {
+      find: "For coverage, every required slice needs a result.",
+      replace:
+        "For coverage, every required slice needs a result. When two consecutive red-team or verification rounds return `ISSUES` in the same failure class on a slice, pause patching and apply the **principle-attack-the-premise** skill before spawning another fix worker.",
+    },
+  ],
 };
 
 /** Replaces setup-pstack steps 1 to 6. The port owns one TOML file for every CLI, so no model writes a rule file. */

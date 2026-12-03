@@ -6,15 +6,17 @@
 **Subagents here go through `pstack-hc` and `hc`, never a built-in tool.** This overrides every `Task`, `model` and
 `run_in_background` instruction below. Do not call `Agent`, `Task`, `task`, `subagent`, `invoke_subagent`, `swarm` or `run_workflow`.
 
-- Spawn. Write the brief to a file, then run `pstack-hc spawn "<role>" <brief.md>`. The role is the role line the step
+- Spawn. Write the brief to a file, then run `pstack-hc spawn "<role>" <brief.md> [flags]`. Pass brief files as
+  positional arguments (not a flag); several brief files start one child per file. The role is the role line the step
   names. In this skill: {{roles}}. Use `general` when a step names none and `fast` for "a fast,
-  cheap model". A role with several models starts one child per model. Several brief files start one child per file.
+  cheap model". A role with several models starts one child per model.
   Inside a brief, name untracked local plan or handoff files by absolute, child-readable path (a `--environment cloud`
   worktree is a fresh checkout). Pass `--environment cloud` when spawning a nested editing child alongside another
   active task.
-- Fields. Pass the skill's fields as flags with the same names: {{fields}}. A role line that names an effort pins it.
-  `--effort +1` or `--effort -1` moves only an effort the role line leaves out. Ignore model slugs, `-fast` and
-  `pstack-models.mdc`.
+- Fields. Pass the skill's fields as flags with the same names: {{fields}}. Any `spawn` also accepts `--readonly`
+  and `--cloud-base-branch <branch>` (with `--environment cloud`); run `pstack-hc spawn --help` for the full list. A
+  role line that names an effort pins it. `--effort +1` or `--effort -1` moves only an effort the role line leaves
+  out. Ignore model slugs, `-fast` and `pstack-models.mdc`.
 - After spawning. `spawn` returns at once and ends with a `next:` line. Do what it says. If `spawn` prints any
   `starting` row, inspect it with `hc read --lines 25 <child>` before yielding to catch startup dialogs and confirm
   brief delivery. Otherwise end your turn, even where a step says to wait for its subagents. Before you end it, tell
@@ -49,7 +51,7 @@
 pstack-hc spawn "<role>" [brief.md…] [flags]
 ```
 
-Children are the role's seats times the brief files. Pass at least one brief file: `spawn` refuses without one. Each child gets its own hc terminal, named `<role-slug>-<k>-<your address>` with the next free `k`, and one row of output:
+Children are the role's seats times the brief files. Pass at least one brief file as a positional argument: `spawn` refuses without one. Each child gets its own hc terminal, named `<role-slug>-<k>-<your address>` with the next free `k`, and one row of output:
 
 ```console
 $ pstack-hc spawn "swarm workers" --readonly slice-1.md slice-2.md

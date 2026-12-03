@@ -85,6 +85,13 @@ describe("generate.mjs", () => {
     expect(how, "the block quotes the watcher's PING").toContain(`arrives as your next input: \`\` ${PING} \`\` It comes from pstack-hc`);
     expect(how.replace(/\s+/g, " "), "the block keeps a retained child running until the user asks")
       .toContain("Leave it running, and end one only when the user asks");
+    const arena = readFileSync(join(r.out, "skills/arena/SKILL.md"), "utf8").replace(/\s+/g, " ");
+    expect(arena, "spawn block clarifies brief files are positional arguments").toContain("Pass brief files as positional arguments (not a flag)");
+    expect(arena, "spawn block surfaces --readonly and --cloud-base-branch even when not in {{fields}}")
+      .toContain("Any `spawn` also accepts `--readonly` and `--cloud-base-branch <branch>` (with `--environment cloud`)");
+    const swarm = readFileSync(join(r.out, "skills/swarm/SKILL.md"), "utf8");
+    expect(swarm, "swarm Phase C includes the attack-the-premise escalation rule")
+      .toContain("pause patching and apply the **principle-attack-the-premise** skill before spawning another fix worker.");
     expect(readFileSync(join(r.out, "skills/deslop/SKILL.md"), "utf8"), "the companion skill ships in the tree").toContain("# Deslop");
     expect(how, "escaping link is absolute").toContain(`](${join(r.out, "skills/arena/SKILL.md")})`);
     const roles = JSON.parse(readFileSync(join(r.out, "roles.json"), "utf8"));
