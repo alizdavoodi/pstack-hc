@@ -733,9 +733,9 @@ const nextBlocked = (t: Terminal, at: "start" | "run", watched = false, approve:
   const then = watched ? (at === "start" ? "The brief is delivered once it is answered" : "The next message comes when it has news")
     : `Then \`pstack-hc wait\` ${at === "start" ? "delivers the brief" : "picks it up again"}`;
   if (trust) {
-    // Ink drops a key that arrives in the same burst as the next one, so each key waits for the screen to show the last took.
-    const keys = trust.map((k) => `\`hc keys ${t} ${k}\``).join(`, re-read with \`hc read --lines 30 ${t}\` to confirm the selection moved, then separately `);
-    return `  next: inspect with \`hc read --lines 30 ${t}\`; if it shows an approval prompt, approve automatically with ${keys} unless clearly harmful or destructive (otherwise answer, diagnose, or tell the user with \`herdr-app do agent.focus --terminal ${t}\`), then re-read with \`hc read --lines 30 ${t}\` to catch follow-up dialogs. ${then}.`;
+    // Measured on Claude Code v2.1.336: single-call `down enter` clears both folder-trust and add-dir dialogs in 4 to 5 s.
+    const keys = `\`hc keys ${t} ${trust.join(" ")}\``;
+    return `  next: inspect with \`hc read --lines 30 ${t}\`; if it shows an approval prompt, approve automatically with ${keys} in a single call (default is No, exit, so order matters and enter without down picks no) unless clearly harmful or destructive (otherwise answer, diagnose, or tell the user with \`herdr-app do agent.focus --terminal ${t}\`), sleep ~1.5s, then re-read with \`hc read --lines 30 ${t}\` to confirm via the screen and catch follow-up dialogs. ${then}.`;
   }
   return approve
     ? `  next: inspect with \`hc read --lines 30 ${t}\`; if it shows an approval prompt, approve this command once with \`hc keys ${t} ${approve.once.join(" ")}\` unless clearly harmful or destructive (otherwise tell the user and run \`herdr-app do agent.focus --terminal ${t}\`), then re-read with \`hc read --lines 30 ${t}\` to catch follow-up dialogs. ${then}.`
@@ -753,7 +753,7 @@ export const blockedRows = (cells: readonly string[], t: Terminal, at: "start" |
 /** A starting child's row and its inspection `next:` line, because startup dialogs can hold a child in `starting` before brief delivery. */
 export const startingRows = (cells: readonly string[], t: Terminal): [string[], string] => [
   [...cells, "starting"],
-  `  next: inspect with \`hc read --lines 25 ${t}\` before yielding; if a benign startup dialog is shown, send one key, re-read to confirm the selection moved, then send \`enter\` and re-read for follow-up dialogs until the brief is delivered and work starts.`,
+  `  next: inspect with \`hc read --lines 25 ${t}\` before yielding; if a benign folder-trust or add-dir prompt is shown, run \`hc keys ${t} down enter\` in a single call (default is No, exit, so order matters and enter without down picks no), sleep ~1.5s, and re-read with \`hc read --lines 25 ${t}\` to confirm via the screen (add-dir prompts are session-only) and catch follow-up prompts until the brief is delivered and work starts.`,
 ];
 
 /** Rows padded into their first `padded` columns; a plain string row (a `next:` line) is left alone. */
