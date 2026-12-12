@@ -15,7 +15,7 @@ L=$root/.pstack/live/script
 rm -rf "$L"
 mkdir -p "$L/config" "$L/state" "$L/bin" "$L/briefs"
 # The briefs name {{root}}, so a run from a worktree or another clone reads its own checkout, not this one.
-for f in count-ts first-line; do sed "s#{{root}}#$root#g" "$root/verify/fixtures/$f.md" > "$L/briefs/$f.md"; done
+for f in count-ts.md first-line.md; do sed "s#{{root}}#$root#g" "$root/verify/fixtures/$f" > "$L/briefs/$f"; done
 # hc finds its core socket and its templates under the XDG dirs, so it keeps the real ones while pstack-hc gets scratch ones.
 ln -s "${XDG_CONFIG_HOME:-$HOME/.config}/herdr-core" "$L/config/herdr-core"
 printf '#!/bin/sh\nexec env XDG_STATE_HOME="%s" XDG_CONFIG_HOME="%s" "%s" "$@"\n' \
