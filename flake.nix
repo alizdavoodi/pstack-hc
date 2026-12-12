@@ -13,7 +13,9 @@
       source = files: lib.fileset.toSource { root = ./.; fileset = lib.fileset.unions files; };
       app = source [ ./generate.mjs ./port ./src ];
       companions = map (c: c.skill) (builtins.fromJSON (builtins.readFile ./port/companions.json));
-      tests = source [ ./generate.mjs ./port ./src ./test/unit ./package.json ./tsconfig.json ];
+      # The unit tier guards the docs and the fixtures too, so it gets the whole checkout; a hand-kept list of what a
+      # check may read lags the doc that names a new file, which is the drift these tests exist to catch.
+      tests = source [ ./. ];
     in {
       # Read at eval time from the fetched source, so the home-manager module can list one link per skill without a build.
       # Companions are skills generate.mjs bundles from sibling upstream plugins, listed in port/companions.json.
