@@ -49,10 +49,12 @@ Each `FAIL` line ends with `… <the port to make>`. Make that port, then rerun.
 
 ```sh
 new=$(nix eval --impure --raw --expr '(builtins.fetchTree "github:cursor/plugins/<target>").outPath')
-diff -ru "$old/pstack" "$new/pstack" > .pstack/upstream.diff; wc -l .pstack/upstream.diff
+node .agents/skills/sync-upstream/upstream-diff.mjs "$old" "$new"
 ```
 
-The diff is exactly what the port consumes. Read it in full. A gate catches a changed shape, not a changed meaning, so for each hunk ask whether the injected block, a `ROWS` line or a patch now says something false. Fix it in `port/` the same way.
+The script refuses when both sources resolve to one store path, which is what reading the target through `./.`'s own input does: `--override-input` never reaches `builtins.getFlake`, and 00f8bff was a step that diffed the old pin against itself and read 0 lines as "nothing changed". It writes the `pstack/` diff to `.pstack/upstream.diff` and classes every other changed path: `read` is what the port consumes (`pstack/` and each companion skill), `other` is marketplace additions, CI and README text the port never sees. An empty `pstack/` diff with a non-empty `other` is a real sync.
+
+Read the `pstack/` diff in full. A gate catches a changed shape, not a changed meaning, so for each hunk ask whether the injected block, a `ROWS` line or a patch now says something false. Fix it in `port/` the same way.
 
 ## 5. Move the pin and test
 
