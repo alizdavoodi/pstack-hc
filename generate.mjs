@@ -238,7 +238,14 @@ export async function build(src, out, portDir) {
     if (ask) problems.push(`G5 spawn census: ${skill} asks for a worktree per child ("${ask}") and its fields lack --environment … name \`--environment cloud\` at that step with an exact patch in port/patches.mjs`);
     const rows = [...used].filter((k) => k in port.ROWS).map((k) => `- ${fill(port.ROWS[k])}`);
     const parts = [
-      ...(spawns ? [fillPlaceholders(block, { roles: ticks(roleHere), fields: ticks(flags), ping: port.PING, approvals })] : []),
+      ...(spawns ? [(() => {
+        try {
+          return fillPlaceholders(block, { roles: ticks(roleHere), fields: ticks(flags), ping: port.PING, approvals });
+        } catch (e) {
+          // A name the block cannot fill is a build fault like any other, so it reports as a gate line with the fix.
+          throw new Gate(`G8 structure: ${e instanceof Error ? e.message : String(e)}`);
+        }
+      })()] : []),
       ...(rows.length ? [`**Read these names in this skill as follows.**\n\n${rows.join("\n")}`] : []),
     ];
     const before = text(md);

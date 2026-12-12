@@ -138,10 +138,13 @@ test("each contract tag keeps its line only when it holds", () => {
   expect(p, "the contract quotes port/approvals.md verbatim, not a second copy of the policy").toContain(`- Approvals. ${approvals}`);
   expect(p).not.toContain("you may not start any");
 
-  const [sRow, sNext] = startingRows(["general-1-t1s3", "t9", "claude:opus xhigh"], "t9" as Terminal);
+  const [sRow, sNext] = startingRows(["general-1-t1s3", "t9", "claude:opus xhigh"], "t9" as Terminal, PROFILES.claude.trust!.keys);
   expect(sRow).toEqual(["general-1-t1s3", "t9", "claude:opus xhigh", "starting"]);
   expect(sNext).toContain("inspect with `hc read --lines 25 t9` before yielding");
-  expect(sNext).toContain("hc keys t9 down enter");
+  expect(sNext, "the keys come from the profile, not from a second copy of them").toContain(`hc keys t9 ${PROFILES.claude.trust!.keys.join(" ")}`);
+  const unmeasured = startingRows(["c"], "t9" as Terminal)[1];
+  expect(unmeasured, "a CLI whose keys are unmeasured is sent to the policy, not given claude's").not.toContain("hc keys");
+  expect(unmeasured).toContain("clear it as the standing approval policy says");
 
   for (const cli of ["claude", "pi", "omp"] as const) {
     const b = brief({ subagentType: "poteto-agent" }, { seats: [{ ...claude, cli }], cfg });
@@ -210,7 +213,7 @@ test("a folder-trust dialog prints the keys that clear it, and a start dialog wi
   const t = "t4" as Terminal;
   const [row, next] = blockedRows(["c-1-t1"], t, "start", false, "claude", "trust this folder");
   expect(row).toEqual(["c-1-t1", "blocked at start", `asks "trust this folder"`]);
-  expect(next).toBe("  next: inspect with `hc read --lines 30 t4`; if it shows an approval prompt, approve automatically with `hc keys t4 down enter` in a single call (default is No, exit, so order matters and enter without down picks no) unless clearly harmful or destructive (otherwise answer, diagnose, or tell the user with `herdr-app do agent.focus --terminal t4`), sleep ~1.5s, then re-read with `hc read --lines 30 t4` to confirm via the screen and catch follow-up dialogs. Then `pstack-hc wait` delivers the brief.");
+  expect(next).toBe("  next: inspect with `hc read --lines 30 t4`; if it shows an approval prompt, approve automatically with `hc keys t4 down enter` in a single call (the first option is No on both, so order matters and enter without down picks no) unless clearly harmful or destructive (otherwise answer, diagnose, or tell the user with `herdr-app do agent.focus --terminal t4`), sleep ~1.5s, then re-read with `hc read --lines 30 t4` to confirm via the screen and catch follow-up dialogs. Then `pstack-hc wait` delivers the brief.");
   const dialog = "  next: inspect with `hc read --lines 30 t4`; if it shows an approval prompt, approve automatically via `hc keys t4 ...` unless clearly harmful, destructive, or requiring human auth (otherwise answer a question, diagnose, or tell the user with `herdr-app do agent.focus --terminal t4`), then re-read with `hc read --lines 30 t4` to catch follow-up dialogs.";
   expect(blockedRows(["c"], t, "start", false, "claude", "Hooks need review")[1], "another start dialog").toBe(`${dialog} Then \`pstack-hc wait\` delivers the brief.`);
   expect(blockedRows(["c"], t, "start", false, "codex", "trust this folder")[1], "a CLI whose keys are unmeasured").toBe(`${dialog} Then \`pstack-hc wait\` delivers the brief.`);

@@ -36,6 +36,8 @@ export const claude: CliProfile = {
   refuse: (o) => o.blind ? "cannot carry a blind test writer: its read confinement is not measured" : null,
   // A new git root asks once, before the first turn; hc reports `kind: permission`, msg "trust this folder". The first
   // option is "No, exit", so `enter` alone ends the child and `down` reaches "Yes, I trust this folder" (measured, 2.1.327).
+  // The add-dir dialog, which a brief outside the cwd raises, reads its first option "No, start without it"; the same
+  // single-call `down enter` clears it (measured, 2.1.345).
   trust: { msg: "trust this folder", keys: ["down", "enter"] },
   parse: (argv) => ({ model: flagValue(argv, ["--model"]), effort: asLevel(flagValue(argv, ["--effort"]), LEVELS) }),
   // shortcut: one ladder for every model; doctor's catalog would refine it per model once one exists.

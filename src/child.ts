@@ -450,6 +450,8 @@ export function composeBrief(contract: string, l: Launch, pstack: AbsPath, task:
     return holds[tag] ? [line.slice(m[0].length)] : [];
   });
   const filled = lines.join("\n").replace(/\{\{([a-z_]+)\}\}/g, (all, k: string) => values[k] ?? all);
+  const left = filled.match(/\{\{[^}]*\}\}/);
+  if (left) throw new Error(`port/contract.md names ${left[0]}, which no launch value fills … fix the contract or values in composeBrief`);
   return filled.trimEnd() + "\n" + task;
 }
 
@@ -734,9 +736,9 @@ const nextBlocked = (t: Terminal, at: "start" | "run", watched = false, approve:
   const then = watched ? (at === "start" ? "The brief is delivered once it is answered" : "The next message comes when it has news")
     : `Then \`pstack-hc wait\` ${at === "start" ? "delivers the brief" : "picks it up again"}`;
   if (trust) {
-    // Measured on Claude Code v2.1.336: single-call `down enter` clears both folder-trust and add-dir dialogs in 4 to 5 s.
+    // Measured on Claude Code 2.1.336 and 2.1.345: single-call `down enter` clears both folder-trust and add-dir in 4 to 5 s.
     const keys = `\`hc keys ${t} ${trust.join(" ")}\``;
-    return `  next: inspect with \`hc read --lines 30 ${t}\`; if it shows an approval prompt, approve automatically with ${keys} in a single call (default is No, exit, so order matters and enter without down picks no) unless clearly harmful or destructive (otherwise answer, diagnose, or tell the user with \`herdr-app do agent.focus --terminal ${t}\`), sleep ~1.5s, then re-read with \`hc read --lines 30 ${t}\` to confirm via the screen and catch follow-up dialogs. ${then}.`;
+    return `  next: inspect with \`hc read --lines 30 ${t}\`; if it shows an approval prompt, approve automatically with ${keys} in a single call (the first option is No on both, so order matters and enter without down picks no) unless clearly harmful or destructive (otherwise answer, diagnose, or tell the user with \`herdr-app do agent.focus --terminal ${t}\`), sleep ~1.5s, then re-read with \`hc read --lines 30 ${t}\` to confirm via the screen and catch follow-up dialogs. ${then}.`;
   }
   return approve
     ? `  next: inspect with \`hc read --lines 30 ${t}\`; if it shows an approval prompt, approve this command once with \`hc keys ${t} ${approve.once.join(" ")}\` unless clearly harmful or destructive (otherwise tell the user and run \`herdr-app do agent.focus --terminal ${t}\`), then re-read with \`hc read --lines 30 ${t}\` to catch follow-up dialogs. ${then}.`
@@ -751,10 +753,13 @@ export const blockedRows = (cells: readonly string[], t: Terminal, at: "start" |
   return [[...cells, `blocked at ${at}`, ...(ask === null ? [] : [`asks ${quote(ask)}`])], nextBlocked(t, at, watched, ask === null ? undefined : p.approve, trust)];
 };
 
-/** A starting child's row and its inspection `next:` line, because startup dialogs can hold a child in `starting` before brief delivery. */
-export const startingRows = (cells: readonly string[], t: Terminal): [string[], string] => [
+/** A starting child's row and its inspection `next:` line, because startup dialogs can hold a child in `starting` before
+ *  brief delivery. `trust` is the CLI's folder-trust keys, when one is measured; without them the line names the policy. */
+export const startingRows = (cells: readonly string[], t: Terminal, trust: readonly string[] | undefined = undefined): [string[], string] => [
   [...cells, "starting"],
-  `  next: inspect with \`hc read --lines 25 ${t}\` before yielding; if a benign folder-trust or add-dir prompt is shown, run \`hc keys ${t} down enter\` in a single call (default is No, exit, so order matters and enter without down picks no), sleep ~1.5s, and re-read with \`hc read --lines 25 ${t}\` to confirm via the screen (add-dir prompts are session-only) and catch follow-up prompts until the brief is delivered and work starts.`,
+  trust
+    ? `  next: inspect with \`hc read --lines 25 ${t}\` before yielding; if a benign folder-trust or add-dir prompt is shown, run \`hc keys ${t} ${trust.join(" ")}\` in a single call (the first option is No on both, so order matters and enter without down picks no), sleep ~1.5s, and re-read with \`hc read --lines 25 ${t}\` to confirm via the screen (add-dir prompts are session-only) and catch follow-up prompts until the brief is delivered and work starts.`
+    : `  next: inspect with \`hc read --lines 25 ${t}\` before yielding; if a benign startup prompt is shown, clear it as the standing approval policy says, then re-read with \`hc read --lines 25 ${t}\` to confirm the brief was delivered and work started.`,
 ];
 
 /** Rows padded into their first `padded` columns; a plain string row (a `next:` line) is left alone. */
@@ -835,7 +840,7 @@ export async function spawnCommand(flags: SpawnFlags, env: Env, handoff?: SpawnH
     const where = l.isolate ? [`cwd=${l.cwd}`] : [];
     if (!r.started) { ok = false; rows.push([l.name, "-", seat, ...where, `failed to launch: ${r.reason ?? "unknown"}`]); continue; }
     // hc still waits for it to become ready; tell the caller to inspect it in case a startup dialog is waiting.
-    if (r.started.sent === null) { hasStarting = true; rows.push(...startingRows([l.name, r.started.terminal, seat, ...where], r.started.terminal)); continue; }
+    if (r.started.sent === null) { hasStarting = true; rows.push(...startingRows([l.name, r.started.terminal, seat, ...where], r.started.terminal, PROFILES[l.seat.cli].trust?.keys)); continue; }
     const t = r.started.sent ? null : await hc.get(r.started.terminal);
     if (!r.started.sent && !t?.live) {
       // A process that exited before taking its brief has no dialog to answer. Its last screen line is its error.

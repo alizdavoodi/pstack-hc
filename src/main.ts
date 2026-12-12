@@ -212,8 +212,8 @@ async function renderedManual(env: Env): Promise<string> {
     Bun.file(join(port, "manual.md")).text(),
     Bun.file(join(port, "approvals.md")).text(),
   ]);
-  // No skill is in hand here, so the manual reads the two per-skill placeholders as a skill that names none.
-  return fill(manual, { roles: "none", fields: "none", ping: PING, approvals: approvals.trim() });
+  // No skill is in hand here, so the two per-skill placeholders read as what a step supplies, not as none.
+  return fill(manual, { roles: "the roles its steps name", fields: "the fields its steps name", ping: PING, approvals: approvals.trim() });
 }
 
 async function main(argv: readonly string[], env: Env): Promise<number> {

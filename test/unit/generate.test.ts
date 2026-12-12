@@ -117,6 +117,7 @@ describe("generate.mjs", () => {
     ["G9 residue", { file: "pstack/skills/arena/SKILL.md", edit: (s) => s + "\nOpen it in Cursor.\n" }],
     ["G8 structure", { port: "manual.md", edit: (s) => s.replace("`` {{ping}} ``", "the ping") }, "no ping placeholder"],
     ["G8 structure", { port: "manual.md", edit: (s) => s.replace("{{approvals}}", "the policy") }, "no approvals placeholder"],
+    ["G8 structure", { port: "manual.md", edit: (s) => s.replace("- Approvals. {{approvals}}", "- Approvals. {{max_depth}} {{approvals}}") }, "an unfilled name"],
     ["G8 structure", { port: "companions.json", edit: (s) => s.replace('"deslop"', '"desloppify"') }, "companion missing upstream"],
     ["G8 structure", { file: "pstack/skills/deslop/SKILL.md", edit: () => "---\nname: deslop\n---\n\n# Deslop\n" }, "companion collides with a pstack skill"],
     ["G8 structure", { port: "manual.md", edit: (s) => s.replace("Never sleep,", "Run `pstack-hc wait`. Never sleep,") }, "names wait"],
