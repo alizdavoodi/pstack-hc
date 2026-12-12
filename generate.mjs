@@ -121,8 +121,9 @@ function spawnBlock(manual, ping) {
   if (from < 0 || to < from) throw new Gate(`G8 structure: port/manual.md has no ${BLOCK_START} … ${BLOCK_END} span … restore the markers`);
   const block = manual.slice(from + BLOCK_START.length, to).trim();
   if (typeof ping !== "string" || !block.includes("{{ping}}")) throw new Gate("G8 structure: the spawn block in port/manual.md does not quote {{ping}}, or port/terms.mjs has no PING … the main agent must recognise the watcher's message");
+  if (!block.includes("{{approvals}}")) throw new Gate("G8 structure: the spawn block in port/manual.md does not quote {{approvals}} … the main agent must know the standing approval policy, whose one copy is port/approvals.md");
   if (/`(?:pstack-hc )?wait\b|\bRepeat until\b/.test(block)) throw new Gate("G8 structure: the spawn block in port/manual.md tells the agent to run or repeat `wait` … leave `wait` to the next: lines");
-  return block.replace("{{ping}}", ping);
+  return block;
 }
 
 const ticks = (xs) => (xs.length ? xs.map((x) => `\`${x}\``).join(", ") : "none");
@@ -133,6 +134,10 @@ export async function build(src, out, portDir) {
   const load = async (f) => import(pathToFileURL(join(portDir, f)).href);
   const port = { ...(await load("terms.mjs")), ...(await load("patches.mjs")) };
   const acks = JSON.parse(readFileSync(join(portDir, "acks.json"), "utf8"));
+  // The approval policy and the placeholder syntax have one copy each, and both renders of the manual use them.
+  const { fill: fillPlaceholders } = await load("manual.mjs");
+  const approvals = readFileSync(join(portDir, "approvals.md"), "utf8").trim();
+  if (!approvals) throw new Gate("G8 structure: port/approvals.md is empty … it is the one copy of the standing approval policy, quoted by the spawn block and by port/contract.md");
   const block = spawnBlock(readFileSync(join(portDir, "manual.md"), "utf8"), port.PING);
   const pstack = join(src, "pstack");
   const problems = [];
@@ -233,7 +238,7 @@ export async function build(src, out, portDir) {
     if (ask) problems.push(`G5 spawn census: ${skill} asks for a worktree per child ("${ask}") and its fields lack --environment … name \`--environment cloud\` at that step with an exact patch in port/patches.mjs`);
     const rows = [...used].filter((k) => k in port.ROWS).map((k) => `- ${fill(port.ROWS[k])}`);
     const parts = [
-      ...(spawns ? [block.replace("{{roles}}", ticks(roleHere)).replace("{{fields}}", ticks(flags))] : []),
+      ...(spawns ? [fillPlaceholders(block, { roles: ticks(roleHere), fields: ticks(flags), ping: port.PING, approvals })] : []),
       ...(rows.length ? [`**Read these names in this skill as follows.**\n\n${rows.join("\n")}`] : []),
     ];
     const before = text(md);

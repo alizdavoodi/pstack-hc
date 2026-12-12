@@ -246,7 +246,7 @@ export async function pass(ctx: Ctx, targets: Set<ChildName>, explicit: Readonly
 async function launchRespawns(xs: readonly Respawn[], port: Ctx["port"]): Promise<{ x: Respawn; started: boolean; end: string }[]> {
   if (!xs.length) return [];
   const tasks = new Map(await Promise.all(xs.map(async (x) => [x.next.name, await readTask(x.l.dir)] as const)));
-  const launched = await spawn(xs.map((x) => x.next), tasks, port.contract, port.pstack);
+  const launched = await spawn(xs.map((x) => x.next), tasks, port.contract, port.pstack, port.approvals);
   return xs.map((x, i) => {
     const r = launched[i]!;
     return { x, started: r.started !== null, end: r.started ? x.why : `respawn as ${x.next.name} on ${seatText(x.next.seat)} failed: launch failed: ${quote(r.reason ?? "unknown")}` };

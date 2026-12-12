@@ -201,6 +201,21 @@ function help(): string {
 
 const NL = (s: string) => (s === "" || s.endsWith("\n") ? s : s + "\n");
 
+/** The manual with every placeholder filled, by the same filler the generator uses on the spawn block it quotes. */
+async function renderedManual(env: Env): Promise<string> {
+  const { port } = locate(env);
+  const { fill } = await import(join(port, "manual.mjs"));
+  const terms: unknown = await import(join(port, "terms.mjs"));
+  const { PING } = terms as { PING?: unknown };
+  if (typeof PING !== "string") throw new Error("port/terms.mjs has no PING");
+  const [manual, approvals] = await Promise.all([
+    Bun.file(join(port, "manual.md")).text(),
+    Bun.file(join(port, "approvals.md")).text(),
+  ]);
+  // No skill is in hand here, so the manual reads the two per-skill placeholders as a skill that names none.
+  return fill(manual, { roles: "none", fields: "none", ping: PING, approvals: approvals.trim() });
+}
+
 async function main(argv: readonly string[], env: Env): Promise<number> {
   const [first, ...rest] = argv;
   if (first === undefined || first === "--help") {
@@ -208,7 +223,7 @@ async function main(argv: readonly string[], env: Env): Promise<number> {
     return 0;
   }
   if (first === "--skill" && rest.length === 0) {
-    process.stdout.write(NL(await Bun.file(join(locate(env).port, "manual.md")).text()));
+    process.stdout.write(NL(await renderedManual(env)));
     return 0;
   }
   const cmd = Object.hasOwn(COMMANDS, first) ? COMMANDS[first] : undefined;

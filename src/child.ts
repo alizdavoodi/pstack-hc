@@ -430,7 +430,7 @@ export function systemPrompt(l: Pick<Launch, "role" | "persona">, tree: AbsPath)
 }
 
 /** Fills port/contract.md for one launch and appends the parent's brief verbatim. */
-export function composeBrief(contract: string, l: Launch, pstack: AbsPath, task: string): string {
+export function composeBrief(contract: string, l: Launch, pstack: AbsPath, task: string, approvals: string): string {
   const prompt = systemPrompt(l, pstack);
   const holds: Record<(typeof TAGS)[number], boolean> = {
     "persona-unloaded": prompt !== null && !PROFILES[l.seat.cli].carriesPersona, "poteto-agent": l.persona === "poteto-agent",
@@ -440,7 +440,7 @@ export function composeBrief(contract: string, l: Launch, pstack: AbsPath, task:
   };
   const values: Record<string, string> = {
     child: l.name, role: l.role, seat: seatText(l.seat), parent: l.parent, depth: String(l.depth), max_depth: String(MAX_DEPTH),
-    pstack, bin: l.bin, persona: prompt ?? "", cwd: l.cwd, branch: l.isolate?.branch ?? "", repo: l.isolate?.repo ?? "", report: reportPath(l.dir),
+    pstack, bin: l.bin, persona: prompt ?? "", cwd: l.cwd, branch: l.isolate?.branch ?? "", repo: l.isolate?.repo ?? "", report: reportPath(l.dir), approvals,
   };
   const lines = contract.split("\n").flatMap((line) => {
     const m = /^\[([a-z-]+)\] /.exec(line);
@@ -597,7 +597,7 @@ async function excludePstack(common: AbsPath): Promise<void> {
 const restartClock = (l: Launch) => utimes(launchPath(l.dir), new Date(), new Date());
 
 /** Side effects for each claimed launch: worktree, brief.md, hc.launch, then started.json, or launch-failed with the reason. */
-export async function spawn(launches: readonly Launch[], tasks: ReadonlyMap<ChildName, string>, contract: string, pstack: AbsPath):
+export async function spawn(launches: readonly Launch[], tasks: ReadonlyMap<ChildName, string>, contract: string, pstack: AbsPath, approvals: string):
   Promise<readonly Started[]> {
   const failed = async (l: Launch, reason: string): Promise<Started> => {
     await replaceFile(join(l.dir, "launch-failed"), reason);
@@ -620,7 +620,7 @@ export async function spawn(launches: readonly Launch[], tasks: ReadonlyMap<Chil
         const spec = inputs.files.find((f) => f.kind === "spec")!;
         task = `Write new test files only under ${JSON.stringify(l.blind.dest)}.\nRead the spec at ${JSON.stringify(spec.path)}.\n`;
       }
-      const brief = composeBrief(contract, l, pstack, task);
+      const brief = composeBrief(contract, l, pstack, task, approvals);
       await writeFile(briefPath(l.dir), brief);
       if (l.blind) await writeFile(writerBriefPath(l), brief);
       await snapshot(l);
@@ -671,14 +671,15 @@ export async function done(flags: DoneFlags, env: Env): Promise<Outcome> {
 // The spawn command.
 
 /** The tree, roles.json, the contract and the config. Shared with wait. Missing tree is an install fault, not a refusal. */
-export async function loadPort(env: Env): Promise<{ pstack: AbsPath; bin: AbsPath; rf: RolesFile; contract: string; cfg: Config }> {
+export async function loadPort(env: Env): Promise<{ pstack: AbsPath; bin: AbsPath; rf: RolesFile; contract: string; approvals: string; cfg: Config }> {
   const loc = locate(env);
   if (!loc.pstack || !loc.rolesJson) throw new Error("no generated pstack tree: PSTACK_HC_TREE is unset (the Nix wrapper sets it)");
   if (!env.PSTACK_HC_BIN) throw new Error("PSTACK_HC_BIN is unset (the Nix wrapper sets it)");
   const bin = parseAbsPath(env.PSTACK_HC_BIN);
   const rf = parseRolesFile(JSON.parse(await readFile(loc.rolesJson, "utf8")));
   const contract = await readFile(join(loc.port, "contract.md"), "utf8");
-  return { pstack: loc.pstack, bin, rf, contract, cfg: await loadConfig(env, rf) };
+  const approvals = (await readFile(join(loc.port, "approvals.md"), "utf8")).trim();
+  return { pstack: loc.pstack, bin, rf, contract, approvals, cfg: await loadConfig(env, rf) };
 }
 
 /** Which CLI the calling terminal runs, from hc's status.app, plus its own launch argv for inherit-parent. */
@@ -823,7 +824,7 @@ export async function spawnCommand(flags: SpawnFlags, env: Env, handoff?: SpawnH
   }
   // The watcher starts first, so a launch spawn stops waiting on is already watched when the caller reads the rows.
   const h = handoff ? await handoff(self, port.bin) : null;
-  const results = await spawn(planned.map((x) => x.launch), tasks, port.contract, port.pstack);
+  const results = await spawn(planned.map((x) => x.launch), tasks, port.contract, port.pstack, port.approvals);
   const rows: (string[] | string)[] = [];
   let hasStarting = false;
   let ok = true;

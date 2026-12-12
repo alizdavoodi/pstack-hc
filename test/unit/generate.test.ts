@@ -83,6 +83,8 @@ describe("generate.mjs", () => {
     expect(how).toContain("In this skill: `how explorer`.");
     expect(how).toContain("same names: `--readonly`.");
     expect(how, "the block quotes the watcher's PING").toContain(`arrives as your next input: \`\` ${PING} \`\` It comes from pstack-hc`);
+    expect(how, "the block quotes the one approval policy verbatim")
+      .toContain(readFileSync(join(ROOT, "port/approvals.md"), "utf8").trim());
     expect(how.replace(/\s+/g, " "), "the block keeps a retained child running until the user asks")
       .toContain("Leave it running, and end one only when the user asks");
     const arena = readFileSync(join(r.out, "skills/arena/SKILL.md"), "utf8").replace(/\s+/g, " ");
@@ -114,6 +116,7 @@ describe("generate.mjs", () => {
     ["G10 adapter pointer", { file: "pstack/skills/arena/SKILL.md", edit: (s) => s + "\nSee the [adapter](../../docs/harness/claude-code.md).\n" }],
     ["G9 residue", { file: "pstack/skills/arena/SKILL.md", edit: (s) => s + "\nOpen it in Cursor.\n" }],
     ["G8 structure", { port: "manual.md", edit: (s) => s.replace("`` {{ping}} ``", "the ping") }, "no ping placeholder"],
+    ["G8 structure", { port: "manual.md", edit: (s) => s.replace("{{approvals}}", "the policy") }, "no approvals placeholder"],
     ["G8 structure", { port: "companions.json", edit: (s) => s.replace('"deslop"', '"desloppify"') }, "companion missing upstream"],
     ["G8 structure", { file: "pstack/skills/deslop/SKILL.md", edit: () => "---\nname: deslop\n---\n\n# Deslop\n" }, "companion collides with a pstack skill"],
     ["G8 structure", { port: "manual.md", edit: (s) => s.replace("Never sleep,", "Run `pstack-hc wait`. Never sleep,") }, "names wait"],

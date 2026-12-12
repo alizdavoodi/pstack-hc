@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { COMMANDS } from "../../src/main.ts";
 
@@ -20,6 +21,16 @@ test("--skill prints the manual with the spawn block markers", () => {
   expect(r.code).toBe(0);
   expect(r.out).toContain("<!-- spawn-block:start -->");
   expect(r.out).toContain("<!-- spawn-block:end -->");
+});
+
+test("--skill fills every placeholder, so the message it quotes is the one that arrives", async () => {
+  const r = run("--skill");
+  expect(r.code).toBe(0);
+  expect(r.out, "a printed manual with {{…}} tells an agent to watch for text it will never see").not.toContain("{{");
+  const { PING } = await import(join(root, "port", "terms.mjs"));
+  expect(r.out).toContain(`arrives as your next input: \`\` ${PING} \`\``);
+  expect(r.out, "the manual quotes the one approval policy, as a skill's block does")
+    .toContain(readFileSync(join(root, "port", "approvals.md"), "utf8").trim());
 });
 
 test("spawn without a generated tree exits 70 with one line", () => {

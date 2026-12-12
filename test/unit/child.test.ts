@@ -10,6 +10,8 @@ import type { HcTerminal, Terminal } from "../../src/hc.ts";
 import type { ResolvedSeat, RoleName } from "../../src/roles.ts";
 
 const contract = readFileSync(join(import.meta.dir, "..", "..", "port", "contract.md"), "utf8");
+// The one copy of the approval policy, which the contract quotes and composeBrief fills.
+const approvals = readFileSync(join(import.meta.dir, "..", "..", "port", "approvals.md"), "utf8").trim();
 const claude: ResolvedSeat = { cli: "claude", model: "opus", effort: "xhigh", family: "anthropic", via: "role", pinned: true };
 const codex: ResolvedSeat = { cli: "codex", model: "gpt-6.1-sol", effort: "high", family: "openai", via: "role", pinned: true };
 const grants = { tree: "/nix/tree/pstack" as AbsPath, templates: "/cfg/herdr-core/templates" as AbsPath };
@@ -110,7 +112,7 @@ test("a respawn keeps the index, counts the attempt in the name and relaunches o
 });
 
 const brief = (p: Partial<SpawnFlags>, extra: Partial<PlanInput> = {}) =>
-  composeBrief(contract, one({ flags: flags(p), ...extra }), "/nix/pstack" as AbsPath, "Do the thing.\n");
+  composeBrief(contract, one({ flags: flags(p), ...extra }), "/nix/pstack" as AbsPath, "Do the thing.\n", approvals);
 
 test("the brief fills every placeholder and ends with the task verbatim", () => {
   const b = brief({});
@@ -126,15 +128,14 @@ test("each contract tag keeps its line only when it holds", () => {
   expect(plain).toContain("- Work in /repo.");
   expect(plain).toContain("- Long commands: run them in the foreground with an explicit timeout");
   expect(plain).toContain("- Subagents: you may not start any.");
-  for (const absent of ["agents/", "poteto-mode", "worktree", "Change no file", "spawn`", "Subagent approvals:"]) expect(plain).not.toContain(absent);
+  for (const absent of ["agents/", "poteto-mode", "worktree", "Change no file", "spawn`", "Approvals."]) expect(plain).not.toContain(absent);
 
   const p = brief({ subagentType: "poteto-agent" }, { seats: [codex] });
   expect(p, "codex cannot load the agent file, so the brief names it").toContain("- Read /nix/pstack/agents/poteto-agent.md in full before any work.");
   expect(p).toContain("- Read /nix/pstack/skills/poteto-mode/SKILL.md in full");
   expect(p).toContain("- Subagents: only with `/nix/out/bin/pstack-hc spawn`, never your built-in tool. Wherever a skill says `pstack-hc`, run /nix/out/bin/pstack-hc.");
   expect(p).toContain("pass `--environment cloud` when spawning a nested editing child alongside another active task.");
-  expect(p).toContain("- Subagent approvals: when a child reports `blocked`, inspect with `hc read --lines 30 <child>`; also inspect every `starting` child with `hc read --lines 25 <child>` before yielding.");
-  expect(p).toContain("Re-read `hc read --lines 30 <child>` after every approval");
+  expect(p, "the contract quotes port/approvals.md verbatim, not a second copy of the policy").toContain(`- Approvals. ${approvals}`);
   expect(p).not.toContain("you may not start any");
 
   const [sRow, sNext] = startingRows(["general-1-t1s3", "t9", "claude:opus xhigh"], "t9" as Terminal);
@@ -270,7 +271,7 @@ test("test deduplicator refuses the flags a fixed prompt rules out, and always g
 test("a dedicated role reaches its own prompt as a flag on claude and as a file to read on codex", () => {
   const claudeLaunch = one({ role: "test deduplicator" as RoleName });
   expect(claudeLaunch.argv[claudeLaunch.argv.indexOf("--append-system-prompt-file") + 1]).toBe("/nix/tree/port/agents/test-deduplicator.md");
-  const codexBrief = composeBrief(contract, one({ role: "test deduplicator" as RoleName, seats: [codex] }), "/nix/tree/pstack" as AbsPath, "Do the thing.\n");
+  const codexBrief = composeBrief(contract, one({ role: "test deduplicator" as RoleName, seats: [codex] }), "/nix/tree/pstack" as AbsPath, "Do the thing.\n", approvals);
   expect(codexBrief).toContain("- Read /nix/tree/port/agents/test-deduplicator.md in full before any work.");
   const persona = one({ flags: flags({ subagentType: "poteto-agent" }) });
   expect(persona.argv[persona.argv.indexOf("--append-system-prompt-file") + 1], "a persona child is unchanged")
@@ -290,7 +291,7 @@ test("each dedicated role's prompt is a port file with no placeholders", () => {
 test("a blind contract names no repository, executable or pstack tree", () => {
   const l = one({ role: "test writer" as RoleName, seats: [{ ...codex, cli: "pi" }],
     blind: { base: "abc", dest: "test/unit" as import("../../src/test-task.ts").RelPath } });
-  const b = composeBrief(contract, l, "/nix/pstack" as AbsPath, "Read spec.md.\n");
+  const b = composeBrief(contract, l, "/nix/pstack" as AbsPath, "Read spec.md.\n", approvals);
   expect(b).toContain("write .pstack/report.md, then end your turn");
   expect(b).toContain("Work only inside this capsule");
   expect(b).not.toMatch(/\/repo\b|\/nix|pstack-hc|hc send|\[[a-z-]+\]|\{\{/);

@@ -27,6 +27,8 @@
 | `port/terms.mjs` | `SPAWN_KEYS`, `PORT_TERMS`, `ROWS`, `FIELDS`, `ROLE_KIND`, `PORT_ROLES` |
 | `port/patches.mjs` | `PATCHES`, `SETUP_SECTION` |
 | `port/manual.md` | the manual `pstack-hc --skill` prints, with the spawn block |
+| `port/approvals.md` | the one copy of the standing approval policy, quoted by the spawn block and by `port/contract.md` |
+| `port/manual.mjs` | `fill()`, the placeholder filler both renders of the manual use |
 | `port/contract.md` | the child's contract, filled per launch |
 | `port/agents/`, `port/confine.ts` | the dedicated roles' system prompts and the measured pi file-tool confinement |
 | `src/main.ts` | argv parsing, `COMMANDS`, printing, exit codes |
@@ -52,6 +54,7 @@
 | `{{roles}}` | the skill's role names, each in backticks, comma separated |
 | `{{fields}}` | the skill's spawn fields as flags, each in backticks, comma separated |
 | `{{ping}}` | `PING` from `port/terms.mjs`, the watcher's message; G8 fails when the block does not quote it |
+| `{{approvals}}` | `port/approvals.md`, the standing approval policy; G8 fails when the block does not quote it |
 
 `port/contract.md` is filled by `composeBrief` in `src/child.ts` for every launch. An ordinary child gets the parent's brief after `## Task`. A blind writer gets the destination folder and its spec path there, and its rules are its system prompt.
 

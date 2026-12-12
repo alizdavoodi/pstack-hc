@@ -1,6 +1,6 @@
 # pstack-hc
 
-`pstack-hc` starts pstack subagents as `hc` terminals, collects their answers, and cleans up after them. It runs only inside an hc terminal. A pstack skill that spawns subagents starts with the block below, filled with that skill's roles and fields.
+`pstack-hc` starts pstack subagents as `hc` terminals, collects their answers, and cleans up after them. It runs only inside an hc terminal. A pstack skill that spawns subagents starts with the block below, filled per skill with its roles and fields and with the watcher's message and the approval policy.
 
 <!-- spawn-block:start -->
 **Subagents here go through `pstack-hc` and `hc`, never a built-in tool.** This overrides every `Task`, `model` and
@@ -32,17 +32,7 @@
   agent.focus --terminal <address>` shows it to the user. A child `collect` reports as `retained` stays on
   purpose, so the user can read it or talk to it. Leave it running, and end one only when the user asks, with
   `hc kill <child>` then `hc rm <child>`.
-- Approvals. Standing policy: when `spawn` or `collect` prints `blocked` (at start or run) or `spawn` prints `starting`,
-  inspect the child with `hc read --lines 30 <child>` (or `hc read --lines 25 <child>` for `starting`). If the screen shows an approval
-  prompt, approve automatically via `hc keys` unless clearly harmful, destructive, or requiring human auth, approving
-  one command at a time without waiting for user confirmation. This includes Claude folder-trust and add-dir prompts
-  (after `hc read` confirms the prompt is benign, send `hc keys <child> down enter` in a single call, sleep ~1.5s, then
-  `hc read --lines 30 <child>` to catch a second prompt; the default is `No, exit` so order matters and `enter` without
-  `down` picks no, and add-dir prompts are session-only so confirm via `hc read` of the screen, not `~/.claude.json`;
-  measured on Claude Code v2.1.336 at 4 to 5 seconds total), Codex hook-review prompts, and routine tool or shell
-  prompts. Re-read `hc read --lines 30 <child>` after approving to catch follow-up dialogs and confirm the brief is
-  delivered and the child is working. If the screen shows a question or stalled state instead of an approval prompt,
-  answer or diagnose before sending keys.
+- Approvals. {{approvals}}
 - Retries, the model fallback, redelivery and cleanup happen without you. When `collect` prints `failed`, do what
   its `next:` line says. If hc tells you `pstack-watch-…` exited, run `pstack-hc collect`.
   Manual: `pstack-hc --skill`.
@@ -121,7 +111,7 @@ arena-runners-1r1-t1s3  done DONE  9m  report=/…/arena-runners-1r1-t1s3/report
 ```
 
 - `done <VERDICT> [round N] <age> report=<file>`: the child finished. Its answer is the `report=` file. Read it. The verdict is `DONE`, or `PASS`, `ISSUES` or `BLOCKED` when the brief asked for one. `round N` appears from the second round on.
-- `blocked at start` or `blocked at run`: the child reported a block. The port never answers it itself. Standing policy: inspect the child with `hc read --lines 30 <child>`. If the screen shows an approval prompt, approve automatically via `hc keys` without waiting for user confirmation unless the request is clearly harmful, destructive, or requires human auth. For Claude folder-trust and add-dir dialogs, after `hc read` confirms the prompt is benign, send `hc keys <child> down enter` in a single call, sleep ~1.5s, then re-read `hc read --lines 30 <child>` to catch a second prompt (the default is `No, exit` so order matters and `enter` without `down` picks no; add-dir prompts are session-only so confirm via `hc read` of the screen, not `~/.claude.json`; measured on Claude Code v2.1.336 at 4 to 5 seconds total). Re-read `hc read --lines 30 <child>` after approving to catch follow-up dialogs and confirm startup brief delivery. If the screen shows a question or stalled state instead of an approval prompt, answer or diagnose before sending keys. Escalate to the user only for clearly harmful, destructive, or auth prompts. It is reported once, then listed as pending.
+- `blocked at start` or `blocked at run`: the child reported a block. The port never answers it itself. {{approvals}} It is reported once, then listed as pending.
 - `blocked at run  asks "<what>"`: the child asks permission to run a shell command, and the row names a truncated summary (up to 160 characters). Inspect the full command with `hc read --lines 30 <child>` first, approve only this command with the one-time `hc keys` command on the `next:` line unless clearly harmful or destructive, then re-read `hc read --lines 30 <child>` to catch follow-up dialogs. Escalate to the user only when it is harmful or destructive.
 - `failed <class> "<evidence>"`: the child exited, reported an error, or ended its turn twice without finishing (`failed stalled`). When `wait` could, it already retried the same model (`transient`, up to two retries) or moved to the fallback model (`account`), and the row says `respawned as <child>`. A retry that could not start says `respawn as <child> … failed` instead. Otherwise do what the `next:` line says.
 - `retained`, `removed` or `ended`: what happened to the terminal after collection.
@@ -140,7 +130,7 @@ These stay plain `hc` commands.
 - `herdr-app do agent.focus --terminal <address>` shows it to the user.
 - `hc kill <child>` then `hc rm <child>` ends a retained child. Do it only when the user asks. A retained child stays so the user can read it or talk to it.
 
-Never force a send to a `blocked` child; inspect its screen with `hc read --lines 30 <child>` first. If it shows an approval prompt, answer it with `hc keys` unless clearly harmful, destructive, or requiring human auth; otherwise answer a question or diagnose before sending keys.
+Never force a send to a `blocked` child; inspect its screen with `hc read --lines 30 <child>` first, then settle the prompt under the approvals policy above before sending keys.
 
 ## As a child
 
