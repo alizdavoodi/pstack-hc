@@ -6,17 +6,19 @@
 // an empty diff as "nothing changed" (00f8bff). An empty pstack/ diff is also the normal case now, because upstream
 // ships most weeks as third_party plugin additions, so the two cannot be told apart by line count alone. Both paths
 // are therefore checked for equality and every changed path is classified.
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { UPSTREAM_GENERATOR } from "../../../generate.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 
-/** Every upstream path the port reads: pstack/ wholesale, plus each companion skill generate.mjs bundles. */
+/** Every upstream path the port reads: pstack/ wholesale, the generator script G2 parses TERMS from, and each companion
+ *  skill generate.mjs bundles. */
 export function readset(portDir) {
   const companions = JSON.parse(readFileSync(join(portDir, "companions.json"), "utf8"));
-  return ["pstack/", ...companions.map((c) => `${c.plugin}/skills/${c.skill}/`)];
+  return ["pstack/", UPSTREAM_GENERATOR, ...companions.map((c) => `${c.plugin}/skills/${c.skill}/`)];
 }
 
 /** Splits the paths `diff -rq` reports into those the port reads and those it does not. */
@@ -25,7 +27,8 @@ export function classify(paths, prefixes) {
   return { read: paths.filter(read), other: paths.filter((p) => !read(p)) };
 }
 
-// `Files <old>/a and <new>/a differ`, `Only in <new>/b: c`, and `Only in <old>: c` for a path at the root.
+// `Files <old>/a and <new>/a differ`, `Only in <new>/b: c`, `Only in <old>: c` for a path at the root, and the type-change
+// line Apple diff prints instead of either when one side is a directory.
 export function changedPaths(report, oldPath, newPath) {
   const onlyIn = (line, root) => {
     const head = `Only in ${root}`;
@@ -34,18 +37,23 @@ export function changedPaths(report, oldPath, newPath) {
     if (!rest.startsWith(": ") && !rest.startsWith("/")) return null;
     return rest.slice(rest.startsWith(": ") ? 2 : 1).replace(/^([^:]*): (.*)$/, "$1/$2");
   };
+  const typeChange = new RegExp(`^File ${oldPath}/(.+) is a (?:directory|regular file) while file ${newPath}/`);
   return report.split("\n").filter(Boolean).flatMap((line) => {
     if (line.startsWith(`Files ${oldPath}/`)) return [line.slice(`Files ${oldPath}/`.length).split(" and ")[0]];
+    const changed = typeChange.exec(line);
+    if (changed) return [changed[1]];
     return [onlyIn(line, newPath) ?? onlyIn(line, oldPath)].filter((p) => p !== null);
   });
 }
 
 function main([oldArg, newArg, outArg]) {
   if (!oldArg || !newArg) {
-    console.error("usage: verify/upstream-diff.mjs <old-source> <new-source> [out-dir]");
+    console.error("usage: node .agents/skills/sync-upstream/upstream-diff.mjs <old-source> <new-source> [out-dir]");
     return 2;
   }
-  const [oldPath, newPath] = [oldArg, newArg].map((p) => resolve(p));
+  // A store path often reaches the skill through a symlink or a gcroot, and two spellings of one source must be refused.
+  const real = (p) => { try { return realpathSync(p); } catch { return resolve(p); } };
+  const [oldPath, newPath] = [oldArg, newArg].map(real);
   if (oldPath === newPath) {
     console.error(`refused: both sources are ${oldPath}, so this diffs a revision against itself and reports 0 lines.`);
     console.error("  --override-input never reaches builtins.getFlake: resolve the target with builtins.fetchTree, not ./. 's input.");

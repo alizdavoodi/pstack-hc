@@ -16,7 +16,7 @@
 - Local operational guardrails (from `/reflect` or post-mortems) follow a 3-tier order: fix in `src/` with a test first; else add general child or spawning rules to `port/contract.md` or the spawn block in `port/manual.md` (with a `{ sha256, guards }` watch in `port/acks.json` when overlapping an upstream file); use `port/patches.mjs` plus a `{ sha256, guards }` entry in `port/acks.json` only when a rule must sit at a specific upstream playbook step. On `sync-upstream`, reconcile each triggered `guards` entry as keep, adapt, or retire.
 - Only `src/hc.ts` executes `hc`. Only `src/child.ts` runs git and names a file in a state dir. Only `src/main.ts` prints or sets an exit code.
 - The generator reads the spawn-block span out of `port/manual.md`. It is the only copy of that text.
-- The procedure for moving the upstream pin is the `sync-upstream` skill in `.agents/skills/`; its `upstream-diff.mjs` is the only command that reads a pin-to-pin diff.
+- The procedure for moving the upstream pin is the `sync-upstream` skill in `.agents/skills/`. Step 4 reads the whole-tree pin-to-pin diff through its `upstream-diff.mjs`, which refuses one source against itself and classes each changed path by whether the port reads it.
 
 ## What enforces each rule
 

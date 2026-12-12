@@ -7,7 +7,7 @@ import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, 
 import { dirname, join, posix, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-const UPSTREAM_GENERATOR = "scripts/generate-pstack-harness-trees.mjs";
+export const UPSTREAM_GENERATOR = "scripts/generate-pstack-harness-trees.mjs";
 const ADAPTER = "docs/harness/claude-code.md";
 const SETUP = "skills/setup-pstack/SKILL.md";
 const LINK = /\]\(([^)\s]+)\)/g;
