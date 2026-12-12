@@ -144,7 +144,12 @@ test("a child that never reports ready leaves spawn in seconds, then is pinged o
   expect(took, "spawn returns before hc's 60 s readiness wait ends").toBeLessThan(10_000);
   expect((await watchers(m)).length, "the watcher is live when spawn returns").toBe(1);
   const t = (await hc.get(parseChildName(kid)))!.address;
-  expect(out.text.split("\n")).toEqual([`${kid}  ${t}  claude:opus xhigh  starting`, SPAWN_NEXT]);
+  // 5a5aaf3 made spawn print a line per starting child before its closing next: line, and this test kept the old
+  // single line, so T1 was red from then until the whole suite was run again.
+  const [row, inspect, next] = out.text.split("\n");
+  expect(row).toBe(`${kid}  ${t}  claude:opus xhigh  starting`);
+  expect(inspect).toContain(`inspect with \`hc read --lines 25 ${t}\` before yielding`);
+  expect(next).toBe(`next: after inspecting the starting children above, ${SPAWN_NEXT.slice("next: ".length)}`);
 
   await until(() => m.pings() > 0, "the ping once hc gives up on the first message", 90);
   const seen = await collect(m);

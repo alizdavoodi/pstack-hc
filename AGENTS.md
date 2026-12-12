@@ -34,6 +34,7 @@ A rule nothing fails on is a wish, so it says so here. Fix an unenforced rule at
 | The approval policy has one copy, quoted by the manual and by every brief | G8 and `test/unit/approvals.test.ts` |
 | A maintainer doc names files, placeholders and fixtures that exist | `test/unit/docs.test.ts` |
 | A sync diffs two different sources and names what the port reads | `.agents/skills/sync-upstream/upstream-diff.mjs` and `test/unit/upstream-diff.test.ts` |
+| Both test tiers pass before a commit that changes `src/` or `port/` | nothing; `nix flake check` runs T0 only, and T1 needs an hc core the sandbox lacks, so a T1 regression surfaces only when someone runs `bun test` |
 | A launch flag is measured before it is encoded | nothing; a judgment call, with the measurement recorded in the profile's comments |
 | Port-owned prose lives only in `port/` | nothing; a placement convention |
 | A guardrail takes the lowest tier that works | G3 reports a `{ sha256, guards }` watch, not the tier chosen |
@@ -121,7 +122,7 @@ A contract line that starts with a tag is kept only when the tag holds, and the 
 
 ```sh
 bun install                 # dev dependencies only: typescript, @types/bun
-bun test                    # T0 and T1, about three minutes. bunfig.toml roots it at ./test
+bun test                    # T0 and T1, about seven minutes. bunfig.toml roots it at ./test
 bun test test/unit          # T0 alone, a few seconds
 bun x tsc --noEmit          # strict typecheck
 nix build -L                # the package; runs gates G2 to G10 and prints the census line
