@@ -29,3 +29,9 @@ test("a CLI's flags, paths and environment exist only in src/cli/", () => {
   });
   expect(leaks).toEqual([]);
 });
+
+test("only main.ts prints or sets an exit code, so a module cannot report around it", () => {
+  const out = files.filter((f) => f !== "main.ts").flatMap((f) =>
+    [...code(f).matchAll(/process\.(?:stdout|stderr)\.write|console\.\w+\(|process\.exit(?:Code|\()/g)].map((m) => `${f}: ${m[0]}`));
+  expect(out, "return an Outcome or throw; main.ts is the only printer").toEqual([]);
+});

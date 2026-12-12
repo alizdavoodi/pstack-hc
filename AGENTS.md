@@ -10,10 +10,33 @@
 - A step that asks in prose for a worktree per child gets a patch that names `--environment cloud` there, keeping upstream's fallback. G5 fails until it does.
 - A `pstack-hc` flag or command goes in `COMMANDS` in `src/main.ts` and in `port/manual.md`. Gate G11 fails when the two disagree, or when `port/contract.md` names a command or flag `COMMANDS` lacks.
 - Port-owned prose lives only in `port/`.
+- The standing approval policy has one copy, `port/approvals.md`. The spawn block, the Wait section and `port/contract.md` quote `{{approvals}}`; a second copy is what drifted three times. G8 fails when the block stops quoting it, and `test/unit/approvals.test.ts` fails when a measured clause is restated.
+- A maintainer doc names only files, placeholders and fixtures that exist. `test/unit/docs.test.ts` fails on a path that is gone, a filename no file carries, a placeholder table that disagrees with what is filled, and a `verify/fixtures` brief no script reads.
+- A sync diffs two different sources. `.agents/skills/sync-upstream/upstream-diff.mjs` refuses one source against itself and classes every changed path against what the port reads.
 - Local operational guardrails (from `/reflect` or post-mortems) follow a 3-tier order: fix in `src/` with a test first; else add general child or spawning rules to `port/contract.md` or the spawn block in `port/manual.md` (with a `{ sha256, guards }` watch in `port/acks.json` when overlapping an upstream file); use `port/patches.mjs` plus a `{ sha256, guards }` entry in `port/acks.json` only when a rule must sit at a specific upstream playbook step. On `sync-upstream`, reconcile each triggered `guards` entry as keep, adapt, or retire.
 - Only `src/hc.ts` executes `hc`. Only `src/child.ts` runs git and names a file in a state dir. Only `src/main.ts` prints or sets an exit code.
 - The generator reads the spawn-block span out of `port/manual.md`. It is the only copy of that text.
-- The procedure for moving the upstream pin is the `sync-upstream` skill in `.agents/skills/`.
+- The procedure for moving the upstream pin is the `sync-upstream` skill in `.agents/skills/`; its `upstream-diff.mjs` is the only command that reads a pin-to-pin diff.
+
+## What enforces each rule
+
+A rule nothing fails on is a wish, so it says so here. Fix an unenforced rule at the highest level that works before adding a new one.
+
+| Rule | What fails when it breaks |
+| --- | --- |
+| Upstream text changes only through `generate.mjs` | nothing; the generated tree is a read-only store path, so an edit to it cannot ship |
+| A CLI flag, CLI path or `CODEX_*` name lives only in `src/cli/` | `test/unit/invariants.test.ts` |
+| `hc` runs only from `hc.ts`, git and state-dir files only from `child.ts`, printing and exit codes only from `main.ts` | `test/unit/invariants.test.ts` |
+| A translated Cursor term has a `ROWS` line; a spawn field has a `FIELDS` entry | G4, G5 |
+| A patch's find text occurs exactly once; a prose worktree request names `--environment cloud` | G7, G5 |
+| Every `FIELDS` flag is a `spawn` flag, and every command and flag is in `COMMANDS` and `port/manual.md` | G11 |
+| The spawn block quotes the watcher's message and the approval policy | G8 |
+| The approval policy has one copy, quoted by the manual and by every brief | G8 and `test/unit/approvals.test.ts` |
+| A maintainer doc names files, placeholders and fixtures that exist | `test/unit/docs.test.ts` |
+| A sync diffs two different sources and names what the port reads | `.agents/skills/sync-upstream/upstream-diff.mjs` and `test/unit/upstream-diff.test.ts` |
+| A launch flag is measured before it is encoded | nothing; a judgment call, with the measurement recorded in the profile's comments |
+| Port-owned prose lives only in `port/` | nothing; a placement convention |
+| A guardrail takes the lowest tier that works | G3 reports a `{ sha256, guards }` watch, not the tier chosen |
 
 ## File map
 
