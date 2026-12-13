@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { AbsPath } from "./config.ts";
 import type { ChildFiles, Launch } from "./child.ts";
 import type { HcTerminal } from "./hc.ts";
@@ -54,7 +55,7 @@ export function observe(l: Launch, t: HcTerminal | null, f: ChildFiles, screenTa
   if (state === "error") return failed("error");
   const sent = f.delivered || (started.sent ?? t.firstSent);
   if (sent === null) return { s: "starting" };
-  const blocked = (at: "start" | "run", episode = `${at}-${t.turn}`): ChildState => ({ s: "blocked", at, episode, screen: screenTail, ask: permissionAsk(t) });
+  const blocked = (at: "start" | "run", episode = blockedEpisode(at, t.turn, permissionAsk(t))): ChildState => ({ s: "blocked", at, episode, screen: screenTail, ask: permissionAsk(t) });
   if (state === "blocked") return blocked(sent ? "run" : "start");
   // A delivery that started no turn is never typed again into the same turn; a person looks, or the child moves on.
   if (!sent && state === "idle") return f.unstarted.has(t.turn) ? blocked("start", `unstarted-${t.turn}`) : { s: "undelivered" };
@@ -64,6 +65,11 @@ export function observe(l: Launch, t: HcTerminal | null, f: ChildFiles, screenTa
   if ((state === "idle" || state === "done") && t.turn > (f.nudgedTurn ?? started.turn)) return { s: "stalled" };
   return { s: "working" };
 }
+
+/** One episode per prompt: two permission asks in one turn are two pieces of news. The hex suffix keeps the key safe in
+ *  a marker filename, and a block with no ask keeps the plain `${at}-${turn}` key. */
+export const blockedEpisode = (at: "start" | "run", turn: number, ask: string | null): string =>
+  ask ? `${at}-${turn}-${createHash("sha256").update(ask).digest("hex").slice(0, 8)}` : `${at}-${turn}`;
 
 /** hc's status message for a permission block, which names what the child wants to run; null for any other block. */
 export const permissionAsk = (t: HcTerminal | null): string | null =>

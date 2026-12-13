@@ -49,7 +49,7 @@ describe("observe, first match wins", () => {
     ["blocked after delivery", term("blocked"), files(), { s: "blocked", at: "run", episode: "run-1", screen: "", ask: null }],
     ["blocked before delivery", term("blocked"), files(unsent), { s: "blocked", at: "start", episode: "start-1", screen: "", ask: null }],
     ["a permission prompt carries what it asks", term("blocked", { status: { state: "blocked", msg: "Allow tool: bash Command: ls", app: "omp", kind: "permission" } }), files(),
-      { s: "blocked", at: "run", episode: "run-1", screen: "", ask: "Allow tool: bash Command: ls" }],
+      { s: "blocked", at: "run", episode: "run-1-cac1ce5f", screen: "", ask: "Allow tool: bash Command: ls" }],
     ["another kind of block asks nothing", term("blocked", { status: { state: "blocked", msg: "Trust this folder?", app: "omp", kind: "question" } }), files(),
       { s: "blocked", at: "run", episode: "run-1", screen: "", ask: null }],
     ["dialog gone, task never went in", term("idle", { turn: 0 }), files(unsent), { s: "undelivered" }],
@@ -67,6 +67,14 @@ describe("observe, first match wins", () => {
     ["working", term("working", { turn: 2 }), files(), { s: "working" }],
     ["no status yet", term(null), files(), { s: "working" }],
   ])("%s", (_, t, f, want) => expect(observe(launch, t, f, "", report)).toEqual(want));
+
+  test("two permission asks in one turn are two episodes, and a block with no ask keeps its turn key", () => {
+    const ask = (msg: string) => term("blocked", { status: { state: "blocked", msg, app: "omp", kind: "permission" } });
+    const first = observe(launch, ask("Allow tool: bash Command: ls"), files(), "", report);
+    const second = observe(launch, ask("Allow tool: bash Command: rm x"), files(), "", report);
+    expect(first.s === "blocked" && second.s === "blocked" && first.episode !== second.episode).toBe(true);
+    expect(observe(launch, term("blocked"), files(), "", report)).toMatchObject({ episode: "run-1", ask: null });
+  });
 
   test("a failure carries status.msg, else the last screen line, as evidence", () => {
     const t = term("error", { status: { state: "error", msg: "HTTP 503", app: "codex", kind: null } });

@@ -8,7 +8,7 @@ import { lifecycleFor, loadConfig, locate, parseAbsPath } from "./config.ts";
 import type { AbsPath, Config, Env, Lifecycle, Outcome } from "./config.ts";
 import { hc, hcSocket, LAUNCH_WAIT_S, sessionKey, templateDir } from "./hc.ts";
 import type { HcTerminal, Terminal } from "./hc.ts";
-import { lastLine, observe, permissionAsk, VERDICTS } from "./observe.ts";
+import { blockedEpisode, lastLine, observe, permissionAsk, VERDICTS } from "./observe.ts";
 import type { ChildState, Verdict } from "./observe.ts";
 import { launchWords, parseRole, parseRolesFile, resolve, roleKind } from "./roles.ts";
 import type { CliName, EffortFlag, Level, Offered, ParentSeat, ResolvedSeat, RoleName, RolesFile } from "./roles.ts";
@@ -250,10 +250,10 @@ const lastReportMarker = async (dir: AbsPath, f: ChildFiles) => {
 export async function completeBlind(l: Launch, t: HcTerminal | null, f: ChildFiles): Promise<ChildFiles> {
   if (!l.blind || f.doneRounds > f.collectedRounds || observe(l, t, f, "", reportPath(l.dir)).s !== "stalled") return f;
   const meta = join(l.blind.capsule, ".pstack");
-  if (!(await lstat(meta)).isDirectory()) return f;
+  if (!(await lstat(meta).catch(() => null))?.isDirectory()) return f;
   const report = join(meta, "report.md");
   const s = await lstat(report).catch(() => null);
-  if (!s?.isFile() || s.mtimeMs <= await lastReportMarker(l.dir, f) || !(await readFile(report, "utf8")).trim()) return f;
+  if (!s?.isFile() || s.mtimeMs <= await lastReportMarker(l.dir, f) || !(await readFile(report, "utf8").catch(() => "")).trim()) return f;
   await recordDone(l.dir, Math.max(f.doneRounds, f.collectedRounds) + 1, "DONE");
   return readChildFiles(l.dir);
 }
@@ -852,7 +852,7 @@ export async function spawnCommand(flags: SpawnFlags, env: Env, handoff?: SpawnH
     } else if (!r.started.sent) {
       if (h?.ping) {
         // The agent reads this row now, so neither collect nor a ping repeats it. Keyed as observe() keys the episode.
-        const episode = `start-${t?.turn ?? r.started.turn}`;
+        const episode = blockedEpisode("start", t?.turn ?? r.started.turn, permissionAsk(t));
         await writeMarker(l.dir, { m: "surfaced", episode });
         await writeMarker(l.dir, { m: "told", key: episode });
       }

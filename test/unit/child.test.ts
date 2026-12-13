@@ -322,6 +322,22 @@ test("a blind report cannot complete a working turn or the delivery turn", async
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
+test("a blind capsule whose .pstack is gone completes nothing and does not throw", async () => {
+  const { completeBlind } = await import("../../src/child.ts");
+  const { mkdirSync } = await import("node:fs");
+  const root = mkdtempSync(join(tmpdir(), "blind-gone-")) as AbsPath;
+  const l = one({ run: root, role: "test writer" as RoleName, seats: [{ ...codex, cli: "pi" }],
+    blind: { base: "abc", dest: "test/unit" as import("../../src/test-task.ts").RelPath } });
+  try {
+    mkdirSync(l.cwd, { recursive: true });
+    writeFileSync(join(l.dir, "launch.json"), JSON.stringify(l));
+    writeFileSync(join(l.dir, "started.json"), JSON.stringify({ terminal: "t2", sent: true, turn: 0 }));
+    const f = await readChildFiles(l.dir);
+    const ended = { ...self(), status: { state: "done", app: "pi", kind: null, msg: null }, turn: 1 } satisfies HcTerminal;
+    expect(await completeBlind(l, ended, f)).toBe(f);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
 test("a re-seal reflects the capsule as it is now, dropping a deleted test", async () => {
   const { sealBlind } = await import("../../src/child.ts");
   const { existsSync, mkdirSync, readdirSync } = await import("node:fs");

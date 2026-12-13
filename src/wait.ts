@@ -208,8 +208,18 @@ export async function pass(ctx: Ctx, targets: Set<ChildName>, explicit: Readonly
         break;
       case "collect": {
         const by = s.s === "failed" ? f.respawnedAs : null;
+        const byFiles = by && !f.replaced ? await readChildFiles(childDir(run, by)) : null;
         // A watcher launching the replacement writes how it went once the launch returns, and the row needs that.
-        if (by && !f.replaced && (await readChildFiles(childDir(run, by))).launching) { pending.push(`${name} respawning`); break; }
+        if (byFiles?.launching) { pending.push(`${name} respawning`); break; }
+        // The launch failed but the watcher has not yet recorded it on the original, so this collect carries the failure.
+        if (by && byFiles && byFiles.launchFailed !== null) {
+          const nextLaunch = await readLaunch(childDir(run, by));
+          await collect(rows, l, f, s, t, tail, respawnFailedEnd(nextLaunch, byFiles.launchFailed), true, skipped);
+          await settle(nextLaunch);
+          targets.delete(name);
+          p.finished = true;
+          break;
+        }
         if (by) targets.add(by);
         const r = by ? f.replaced : null;
         await collect(rows, l, f, r?.s ?? s, t, r?.tail ?? tail, by ? (r?.end ?? `respawned as ${by}`) : null, !f.respawnedAs || !!r?.failed,
@@ -249,9 +259,12 @@ async function launchRespawns(xs: readonly Respawn[], port: Ctx["port"]): Promis
   const launched = await spawn(xs.map((x) => x.next), tasks, port.contract, port.pstack, port.approvals);
   return xs.map((x, i) => {
     const r = launched[i]!;
-    return { x, started: r.started !== null, end: r.started ? x.why : `respawn as ${x.next.name} on ${seatText(x.next.seat)} failed: launch failed: ${quote(r.reason ?? "unknown")}` };
+    return { x, started: r.started !== null, end: r.started ? x.why : respawnFailedEnd(x.next, r.reason) };
   });
 }
+
+const respawnFailedEnd = (next: Launch, reason: string | null) =>
+  `respawn as ${next.name} on ${seatText(next.seat)} failed: launch failed: ${quote(reason ?? "unknown")}`;
 
 /** A replacement that never started is settled once its original carries the row, so no later pass reports it again. */
 const settle = (l: Launch) => writeCollected(l.dir, { round: 1, state: "failed", verdict: null, report: null, lifecycle: l.lifecycle, screenTail: "" });
