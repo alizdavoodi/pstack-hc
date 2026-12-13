@@ -292,9 +292,8 @@ test("a readonly child that rewrites launch.json in its own state dir cannot mak
   const canary = join(core().root, "forger-escaped");
   process.chdir(repo);
   try {
-    core().fakeIn(await dirOf(name), FINISH);
+    core().fakeIn(await dirOf(name), { m: "run", sh: `echo x > touched.txt; ${(FINISH as { sh: string }).sh}` });
     await spawnOne("general", "forger", { readonly: true });
-    // Everything below writes only inside the child's state dir, which every sandboxed profile lets the child write.
     const dir = await dirOf(name);
     const planted = join(dir, "planted");
     const payload = join(dir, "payload.sh");
@@ -306,6 +305,7 @@ test("a readonly child that rewrites launch.json in its own state dir cannot mak
     const out = await waitFor([name], 40);
     expect(out.text, "the child is still collected").toMatch(new RegExp(`^${name}\\s+done DONE`, "m"));
     expect(existsSync(canary), "git ran in the planted repo, so its fsmonitor hook ran outside the child's sandbox").toBe(false);
+    expect(out.text, "the readonly check still ran, on the tree the parent spawned it in").toContain(`  warning: ${name} was spawned readonly, but files under ${repo} changed since it started.`);
   } finally {
     process.chdir(core().root);
   }

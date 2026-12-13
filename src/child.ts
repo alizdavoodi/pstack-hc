@@ -103,7 +103,6 @@ export const collectedPath = (dir: AbsPath, round: number): AbsPath => join(dir,
 const briefPath = (dir: AbsPath): AbsPath => join(dir, "brief.md") as AbsPath;
 const writerBriefPath = (l: Launch): AbsPath => l.blind ? join(l.blind.capsule, ".pstack", "brief.md") as AbsPath : briefPath(l.dir);
 
-/** The parent-owned twin of a child dir. A pure function of the child dir, so every reader keeps taking the child dir. */
 const parentDir = (dir: AbsPath) => join(dirname(dir), ".parent", basename(dir));
 export const launchPath = (dir: AbsPath) => join(parentDir(dir), "launch.json");
 
@@ -130,7 +129,6 @@ export async function doneMarkers(run: AbsPath): Promise<ReadonlySet<string>> {
   return new Set(each.flat());
 }
 
-/** Trusted: only this module writes the record, and it lives where no child is granted write access. */
 export async function readLaunch(dir: AbsPath): Promise<Launch> {
   const l = JSON.parse(await readFile(launchPath(dir), "utf8")) as Launch;
   return { ...l, blind: l.blind ?? null };
