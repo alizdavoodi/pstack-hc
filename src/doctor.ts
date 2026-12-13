@@ -101,7 +101,7 @@ function seatLines(cfg: Config, clis: Map<CliName, string>, cats: Map<CliName, C
   return [...byText].map(([text, { seat, roles }]): Line => {
     const at = `seat "${text}" (${roles.join("; ")})`;
     if (!clis.has(seat.cli)) return { level: "FAIL", text: `${at}: ${seat.cli} is not on PATH` };
-    const why = PROFILES[seat.cli].refuse(roles.includes("test writer") ? { ...child, blind: { capsule: child.cwd } } : child);
+    const why = PROFILES[seat.cli].refuse(child);
     if (why) return { level: "FAIL", text: `${at}: spawn refuses it: ${why}` };
     const cat = cats.get(seat.cli);
     if (cat === undefined || cat instanceof Error || cat.size === 0) {
@@ -200,19 +200,10 @@ export async function doctor(env: Env): Promise<Outcome> {
       const used = new Set([...cfg.roles.values()].flat().flatMap((s) => (s.kind === "model" && clis.has(s.cli) ? [s.cli] : [])));
       // An ordinary child: writable, no spawning, no worktree. A refusal that needs more than the config is spawn's to report.
       const cwd = process.cwd() as AbsPath;
-      const child: LaunchOptions = { approvals: cfg.approvals, readonly: false, maySpawn: false, dir: cwd, cwd, tree: loc.pstack, templates: null, git: null, persona: null,
-        blind: null, piExtensions: cfg.blind.piExtensions };
+      const child: LaunchOptions = { approvals: cfg.approvals, readonly: false, maySpawn: false, dir: cwd, cwd, tree: loc.pstack, templates: null, git: null, persona: null };
       const cats = await catalogs(used);
       lines.push(...seatLines(cfg, clis, cats, child));
-      for (const ext of cfg.blind.piExtensions) lines.push({ level: existsSync(ext) ? "warn" : "FAIL", text: `blind provider extension (trusted code): ${ext}${existsSync(ext) ? "" : " is missing"}` });
       const parent: ParentSeat = self instanceof Error ? { cli: null, argv: [] } : { cli: cliOf(self), argv: self.argv };
-      try {
-        const writer = resolve(parseRole("test writer", rf), "single", { seat: null, unlike: false, effort: null }, cfg, parent, null)[0]!;
-        const why = PROFILES[writer.cli].refuse({ ...child, blind: { capsule: cwd } });
-        lines.push({ level: why ? "FAIL" : "ok", text: `test writer: ${writer.cli}${why ? `: spawn refuses it: ${why}` : " carries blind launches"}` });
-      } catch (e) {
-        lines.push({ level: "FAIL", text: `test writer: ${(e as Error).message}` });
-      }
       table = [`roles (budget ${cfg.budget}, inherit-parent as ${parent.cli ?? "no calling CLI"}):`, ...roleTable(rf, cfg, parent, offeredFrom(cats))];
     } catch (e) {
       lines.push(...(e as Error).message.split("\n").map((t): Line => ({ level: "FAIL", text: `config: ${t}` })));

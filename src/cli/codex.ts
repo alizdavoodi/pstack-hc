@@ -39,7 +39,7 @@ export const codex: CliProfile = {
           ...(o.maySpawn || o.git?.signs ? ["-c", "sandbox_workspace_write.network_access=true"] : [])]),
     ];
   },
-  refuse: (o) => o.blind ? "cannot carry a blind test writer: its read confinement is not measured" : null,
+  refuse: () => null,
   parse(argv) {
     const configs = argv.flatMap((w, i) => (w === "-c" || w === "--config") && argv[i + 1] ? [argv[i + 1]!] : w.startsWith("--config=") ? [w.slice(9)] : []);
     const fromConfig = (key: string) => configs.findLast((c) => c.startsWith(`${key}=`))?.slice(key.length + 1).replace(/^"(.*)"$/, "$1") ?? null;

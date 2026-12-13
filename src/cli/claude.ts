@@ -33,7 +33,7 @@ export const claude: CliProfile = {
       ...(o.readonly ? ["--settings", JSON.stringify({ sandbox: { enabled: true, allowUnsandboxedCommands: false, filesystem: { allowWrite: [o.dir], denyWrite: [o.cwd] } } })] : []),
     ];
   },
-  refuse: (o) => o.blind ? "cannot carry a blind test writer: its read confinement is not measured" : null,
+  refuse: () => null,
   // A new git root asks once, before the first turn; hc reports `kind: permission`, msg "trust this folder". The first
   // option is "No, exit", so `enter` alone ends the child and `down` reaches "Yes, I trust this folder" (measured, 2.1.327).
   // The add-dir dialog, which a brief outside the cwd raises, reads its first option "No, start without it"; the same
