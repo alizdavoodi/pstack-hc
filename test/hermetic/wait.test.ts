@@ -1,7 +1,7 @@
 import { beforeAll, expect, setSystemTime, test } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { childDir, parseChildName, readLaunch, runDir, spawnCommand } from "../../src/child.ts";
+import { childDir, launchPath, parseChildName, readLaunch, runDir, spawnCommand } from "../../src/child.ts";
 import type { SpawnFlags } from "../../src/child.ts";
 import { hc, HcError } from "../../src/hc.ts";
 import type { Terminal } from "../../src/hc.ts";
@@ -318,7 +318,7 @@ test("a wait that overlaps a spawn's launch does not fail the child, then collec
   hc.launch = async (o) => (await Bun.sleep(3_000), launch(o));
   try {
     const spawning = spawnCommand(spawnFlags("general", [writeBrief(core().root)], { name: "slow" }), process.env);
-    for (let i = 0; i < 100 && !existsSync(join(await dirOf(name), "launch.json")); i++) await Bun.sleep(20);
+    for (let i = 0; i < 100 && !existsSync(launchPath(await dirOf(name))); i++) await Bun.sleep(20);
     const out = await waitFor([name], 30);
     expect(out.text).toMatch(new RegExp(`^${name}\\s+done DONE`, "m"));
     expect(out.text).not.toContain("failed");
@@ -335,7 +335,7 @@ test("a launch cut short after hc run is found again, never briefed twice, and r
   const t = await terminalOf(name);
   rmSync(join(dir, "started.json"));
   const old = Date.now() / 1000 - 600;
-  utimesSync(join(dir, "launch.json"), old, old);
+  utimesSync(launchPath(dir), old, old);
   const out = await waitFor([name], 60);
   expect(out.text).toMatch(new RegExp(`^${name}\\s+failed stalled .* removed$`, "m"));
   expect(await hc.get(t), "the found terminal is ended under remove").toBeNull();

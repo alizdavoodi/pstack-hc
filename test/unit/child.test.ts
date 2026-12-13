@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { Refused, blockedRows, childName, composeBrief, done, launchEnv, plan, readChildFiles, respawnLaunch, startingRows, systemPrompt, writeMarker } from "../../src/child.ts";
+import { dirname, join } from "node:path";
+import { Refused, blockedRows, childName, claim, composeBrief, done, launchEnv, listChildren, plan, launchPath, readChildFiles, respawnLaunch, startingRows, systemPrompt, writeMarker } from "../../src/child.ts";
 import type { ChildName, Launch, PlanInput, SpawnFlags } from "../../src/child.ts";
 import { PROFILES, type CliProfile } from "../../src/cli/index.ts";
 import type { AbsPath, Config } from "../../src/config.ts";
@@ -308,7 +308,8 @@ test("a blind report cannot complete a working turn or the delivery turn", async
     blind: { base: "abc", dest: "test/unit" as import("../../src/test-task.ts").RelPath } });
   try {
     mkdirSync(join(l.cwd, ".pstack"), { recursive: true });
-    writeFileSync(join(l.dir, "launch.json"), JSON.stringify(l));
+    mkdirSync(dirname(launchPath(l.dir)), { recursive: true });
+    writeFileSync(launchPath(l.dir), JSON.stringify(l));
     writeFileSync(join(l.dir, "started.json"), JSON.stringify({ terminal: "t2", sent: true, turn: 0 }));
     writeFileSync(join(l.cwd, ".pstack/report.md"), "answer");
     const f = await readChildFiles(l.dir);
@@ -330,7 +331,8 @@ test("a blind capsule whose .pstack is gone completes nothing and does not throw
     blind: { base: "abc", dest: "test/unit" as import("../../src/test-task.ts").RelPath } });
   try {
     mkdirSync(l.cwd, { recursive: true });
-    writeFileSync(join(l.dir, "launch.json"), JSON.stringify(l));
+    mkdirSync(dirname(launchPath(l.dir)), { recursive: true });
+    writeFileSync(launchPath(l.dir), JSON.stringify(l));
     writeFileSync(join(l.dir, "started.json"), JSON.stringify({ terminal: "t2", sent: true, turn: 0 }));
     const f = await readChildFiles(l.dir);
     const ended = { ...self(), status: { state: "done", app: "pi", kind: null, msg: null }, turn: 1 } satisfies HcTerminal;
@@ -373,7 +375,8 @@ test("a later blind round needs a report written after the last collected round"
     blind: { base: "abc", dest: "test/unit" as import("../../src/test-task.ts").RelPath } });
   try {
     mkdirSync(join(l.cwd, ".pstack"), { recursive: true });
-    writeFileSync(join(l.dir, "launch.json"), JSON.stringify(l));
+    mkdirSync(dirname(launchPath(l.dir)), { recursive: true });
+    writeFileSync(launchPath(l.dir), JSON.stringify(l));
     writeFileSync(join(l.dir, "started.json"), JSON.stringify({ terminal: "t2", sent: true, turn: 0 }));
     writeFileSync(join(l.dir, "done-1.json"), JSON.stringify({ round: 1, verdict: "DONE", ms: 0 }));
     writeFileSync(join(l.dir, "collected-1.json"), "{}");
@@ -402,5 +405,21 @@ test("a respawned-as marker that names no child is ignored, so a child cannot po
     expect((await readChildFiles(dir)).respawnedAs).toBe("general-1r1-t1s3" as ChildName);
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a name whose child dir already holds files is taken, so a claim never reuses an earlier child's markers", async () => {
+  const run = mkdtempSync(join(tmpdir(), "claim-")) as AbsPath;
+  try {
+    const l = one({ run });
+    mkdirSync(l.dir, { recursive: true });
+    writeFileSync(join(l.dir, "done-1.json"), JSON.stringify({ round: 1, verdict: "DONE", ms: 0 }));
+    expect(await claim(run, l)).toBe(false);
+    expect(await listChildren(run)).toEqual([]);
+    const fresh = one({ run, taken: new Set([l.name]) });
+    expect(await claim(run, fresh)).toBe(true);
+    expect(await listChildren(run)).toEqual([fresh.name]);
+  } finally {
+    rmSync(run, { recursive: true, force: true });
   }
 });

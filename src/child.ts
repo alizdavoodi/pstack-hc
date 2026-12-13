@@ -84,6 +84,10 @@ export type Marker = { m: "delivered" } | { m: "unstarted"; turn: number } | { m
 export class Refused extends Error {}
 
 // State-dir layout. These are the only functions that name a file in a run dir or a child dir.
+//
+// Every sandboxed profile grants a child write access to its own state dir, so nothing the parent acts on may live there.
+// What the parent trusts (the launch record, the readonly snapshot and its scratch index) lives in `<run>/.parent/<child>/`,
+// which no profile grants: a child that could rewrite its launch record could steer the parent's git into a repo it chose.
 
 /** `${XDG_STATE_HOME:-~/.local/state}/pstack-hc/runs/<sessionKey>/`, or the caller's own `sub/` when it is a child. */
 export function runDir(env: Env, self: HcTerminal): AbsPath {
@@ -99,18 +103,20 @@ export const collectedPath = (dir: AbsPath, round: number): AbsPath => join(dir,
 const briefPath = (dir: AbsPath): AbsPath => join(dir, "brief.md") as AbsPath;
 const writerBriefPath = (l: Launch): AbsPath => l.blind ? join(l.blind.capsule, ".pstack", "brief.md") as AbsPath : briefPath(l.dir);
 
-const launchPath = (dir: AbsPath) => join(dir, "launch.json");
+/** The parent-owned twin of a child dir. A pure function of the child dir, so every reader keeps taking the child dir. */
+const parentDir = (dir: AbsPath) => join(dirname(dir), ".parent", basename(dir));
+export const launchPath = (dir: AbsPath) => join(parentDir(dir), "launch.json");
 
 /** A launch with no record this long after its clock was last reset is dead: one preparation step plus spawn's wait on hc. */
 const IN_FLIGHT_MS = (LAUNCH_WAIT_S + 30) * 1000;
 
 /** Children of this run, in spawn order. */
 export async function listChildren(run: AbsPath): Promise<readonly ChildName[]> {
-  const entries = await readdir(run, { withFileTypes: true }).catch(() => []);
+  const entries = await readdir(join(run, ".parent"), { withFileTypes: true }).catch(() => []);
   const out: { name: ChildName; ms: number }[] = [];
   for (const e of entries) {
     if (!e.isDirectory() || e.name.startsWith(".")) continue; // a claim being assembled
-    const s = await stat(join(run, e.name, "launch.json")).catch(() => null);
+    const s = await stat(launchPath(childDir(run, e.name as ChildName))).catch(() => null);
     if (s) out.push({ name: e.name as ChildName, ms: s.mtimeMs });
   }
   return out.sort((a, b) => a.ms - b.ms || a.name.localeCompare(b.name)).map((c) => c.name);
@@ -124,15 +130,15 @@ export async function doneMarkers(run: AbsPath): Promise<ReadonlySet<string>> {
   return new Set(each.flat());
 }
 
-/** launch.json is written by this module only, so it is trusted. */
+/** Trusted: only this module writes the record, and it lives where no child is granted write access. */
 export async function readLaunch(dir: AbsPath): Promise<Launch> {
-  const l = JSON.parse(await readFile(join(dir, "launch.json"), "utf8")) as Launch;
+  const l = JSON.parse(await readFile(launchPath(dir), "utf8")) as Launch;
   return { ...l, blind: l.blind ?? null };
 }
 
 /** Milliseconds since the launch was planned. */
 export async function ageMs(dir: AbsPath, now = Date.now()): Promise<number> {
-  return now - (await stat(join(dir, "launch.json"))).mtimeMs;
+  return now - (await stat(launchPath(dir))).mtimeMs;
 }
 
 /** The parent's brief, without the contract composeBrief put in front of it. */
@@ -153,7 +159,10 @@ export async function readChildFiles(dir: AbsPath, now = Date.now()): Promise<Ch
   const json = async (f: string) => JSON.parse(await readFile(join(dir, f), "utf8")) as Record<string, unknown>;
   const last = doneRounds > 0 ? await json(`done-${doneRounds}.json`) : null;
   const started = names.includes("started.json") ? (await json("started.json")) as ChildFiles["started"] : null;
-  const respawnedAs = names.includes("respawned-as") ? (await readFile(join(dir, "respawned-as"), "utf8")).trim() as ChildName : null;
+  // The child can write this file, so anything but a bare child name is ignored rather than resolved as a path, and never
+  // thrown, so a forged marker cannot crash its parent's wait either.
+  const respawnedAs = names.includes("respawned-as")
+    ? await readFile(join(dir, "respawned-as"), "utf8").then((s) => parseChildName(s.trim())).catch(() => null) : null;
   const launchFailed = names.includes("launch-failed") ? await readFile(join(dir, "launch-failed"), "utf8") : null;
   const clock = await stat(launchPath(dir)).then((s) => s.mtimeMs, () => 0);
   return {
@@ -213,20 +222,27 @@ export async function writeMarker(dir: AbsPath, marker: Marker): Promise<boolean
 
 const writeJson = (path: string, v: unknown) => replaceFile(path, JSON.stringify(v, null, 2) + "\n");
 
-/** Takes the child's name: its state dir appears whole, with launch.json in it, or not at all. False when the name is
- *  already a child's, so two spawns or two waits can never share one. A child dir without launch.json never exists. */
+/** Takes the child's name: its parent-owned dir appears whole, with launch.json in it, or not at all. False when the name
+ *  is already a child's, so two spawns or two waits can never share one. A winning claim always has its child dir. */
 export async function claim(run: AbsPath, l: Launch): Promise<boolean> {
-  await mkdir(run, { recursive: true });
-  const tmp = await mkdtemp(join(run, ".claim-"));
+  const owned = join(run, ".parent");
+  await mkdir(owned, { recursive: true });
+  const tmp = await mkdtemp(join(owned, ".claim-"));
   try {
-    await writeFile(launchPath(tmp as AbsPath), JSON.stringify(l, null, 2) + "\n");
+    await writeFile(join(tmp, "launch.json"), JSON.stringify(l, null, 2) + "\n");
+    // Before the rename, so a reader that finds the record finds the child dir too.
+    await mkdir(l.dir, { recursive: true });
+    // A child dir that already holds files belongs to an earlier claim of this name, possibly one without a record here,
+    // and reusing it would hand the new child that claim's done markers and report.
+    if ((await readdir(l.dir)).length) return false;
     // rename(2) of a directory fails when the target is a non-empty directory, which every claimed one is.
-    await rename(tmp, l.dir);
+    await rename(tmp, parentDir(l.dir));
     return true;
   } catch (e) {
-    await rm(tmp, { recursive: true, force: true });
     if (["EEXIST", "ENOTEMPTY"].includes((e as NodeJS.ErrnoException).code ?? "")) return false;
     throw e;
+  } finally {
+    await rm(tmp, { recursive: true, force: true });
   }
 }
 
@@ -397,11 +413,13 @@ async function treeId(cwd: AbsPath, scratch: string): Promise<string | null> {
   }
 }
 
-const startTree = (dir: AbsPath) => join(dir, "tree-at-start");
+// Parent-owned too: a child could otherwise forge its start tree, or symlink the scratch index so the copy clobbers a file.
+const startTree = (dir: AbsPath) => join(parentDir(dir), "tree-at-start");
+const scratchIndex = (dir: AbsPath) => join(parentDir(dir), "snapshot.index");
 
 /** A readonly child is held to its word only by its CLI's tool limits, so its tree is recorded at spawn for wait to compare. */
 async function snapshot(l: Launch): Promise<void> {
-  const id = l.readonly ? await treeId(l.cwd, join(l.dir, "snapshot.index")).catch(() => null) : null;
+  const id = l.readonly ? await treeId(l.cwd, scratchIndex(l.dir)).catch(() => null) : null;
   if (id) await writeFile(startTree(l.dir), id);
 }
 
@@ -409,7 +427,7 @@ async function snapshot(l: Launch): Promise<void> {
 export async function treeChanged(l: Launch): Promise<boolean> {
   const before = await readFile(startTree(l.dir), "utf8").catch(() => null);
   if (!before) return false;
-  const now = await treeId(l.cwd, join(l.dir, "snapshot.index")).catch(() => null);
+  const now = await treeId(l.cwd, scratchIndex(l.dir)).catch(() => null);
   return now !== null && now !== before.trim();
 }
 
@@ -595,7 +613,7 @@ async function excludePstack(common: AbsPath): Promise<void> {
   if (!text.split("\n").includes(".pstack/")) await appendFile(file, `${text && !text.endsWith("\n") ? "\n" : ""}.pstack/\n`);
 }
 
-/** The launch.json mtime is the clock `launching` reads, reset as each step that may take long begins. */
+/** The launch record's mtime is the clock `launching` reads, reset as each step that may take long begins. */
 const restartClock = (l: Launch) => utimes(launchPath(l.dir), new Date(), new Date());
 
 /** Side effects for each claimed launch: worktree, brief.md, hc.launch, then started.json, or launch-failed with the reason. */
