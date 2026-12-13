@@ -1,12 +1,13 @@
-import { randomUUID } from "node:crypto";
-import { appendFile, copyFile, link, mkdir, mkdtemp, readdir, readFile, rename, rm, stat, utimes, writeFile } from "node:fs/promises";
+import { createHash, randomUUID } from "node:crypto";
+import { constants } from "node:fs";
+import { appendFile, copyFile, link, mkdir, mkdtemp, open, readdir, readFile, rename, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, resolve as resolvePath } from "node:path";
 import { insideSandbox } from "./cli/codex.ts";
 import { PROFILES, offeredFrom } from "./cli/index.ts";
 import type { CliProfile, LaunchOptions } from "./cli/index.ts";
 import { lifecycleFor, loadConfig, locate, parseAbsPath } from "./config.ts";
 import type { AbsPath, Config, Env, Lifecycle, Outcome } from "./config.ts";
-import { hc, hcSocket, LAUNCH_WAIT_S, sessionKey, shq, templateDir } from "./hc.ts";
+import { hc, hcSocket, LAUNCH_WAIT_S, parseTerminal, sessionKey, shq, templateDir } from "./hc.ts";
 import type { HcTerminal, Terminal } from "./hc.ts";
 import { blockedEpisode, lastLine, observe, permissionAsk, VERDICTS } from "./observe.ts";
 import type { ChildState, Verdict } from "./observe.ts";
@@ -117,11 +118,14 @@ export async function listChildren(run: AbsPath): Promise<readonly ChildName[]> 
   return out.sort((a, b) => a.ms - b.ms || a.name.localeCompare(b.name)).map((c) => c.name);
 }
 
+const DONE = /^done-([1-9]\d*)\.json$/;
+const COLLECTED = /^collected-([1-9]\d*)\.json$/;
+
 /** Every done marker in the run, as `<child>/done-<n>.json`. It only lists directories, so a caller can poll it. */
 export async function doneMarkers(run: AbsPath): Promise<ReadonlySet<string>> {
   const kids = await readdir(run).catch(() => [] as string[]);
   const each = await Promise.all(kids.map(async (k) =>
-    (await readdir(join(run, k)).catch(() => [] as string[])).filter((n) => /^done-\d+\.json$/.test(n)).map((n) => `${k}/${n}`)));
+    (await readdir(join(run, k)).catch(() => [] as string[])).filter((n) => DONE.test(n)).map((n) => `${k}/${n}`)));
   return new Set(each.flat());
 }
 
@@ -141,34 +145,77 @@ export async function readTask(dir: AbsPath): Promise<string> {
   return at < 0 ? brief : brief.slice(at + TASK_LINE.length);
 }
 
-const roundOf = (names: readonly string[], re: RegExp) =>
-  Math.max(0, ...names.map((n) => re.exec(n)).filter((m) => m !== null).map((m) => Number(m[1])));
+/** Canonical round numbers in `names`, highest first. */
+const roundsOf = (names: readonly string[], re: RegExp) =>
+  names.map((n) => Number(re.exec(n)?.[1])).filter(Number.isSafeInteger).sort((a, b) => b - a);
+
+// The child can write every file in its dir, so each is read as untrusted: a FIFO, directory, symlink or oversized file
+// reads as absent, as does anything of the wrong shape, so a forged file can neither hang nor crash its parent.
+
+async function readRegular(path: string): Promise<string | null> {
+  // O_NONBLOCK keeps a FIFO from blocking the open, and the type is checked on the opened file, so no swap can race it.
+  const fh = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK).catch(() => null);
+  if (!fh) return null;
+  try {
+    const st = await fh.stat();
+    return st.isFile() && st.size <= 1024 * 1024 ? await fh.readFile("utf8") : null;
+  } catch {
+    return null;
+  } finally {
+    await fh.close();
+  }
+}
+
+async function readJsonObject(path: string): Promise<Record<string, unknown> | null> {
+  try {
+    const v: unknown = JSON.parse((await readRegular(path)) ?? "");
+    return typeof v === "object" && v !== null && !Array.isArray(v) ? v as Record<string, unknown> : null;
+  } catch {
+    return null;
+  }
+}
+
+function parseStarted(v: Record<string, unknown> | null): ChildFiles["started"] {
+  if (!v || typeof v.terminal !== "string" || !(typeof v.sent === "boolean" || v.sent === null) || typeof v.turn !== "number" || !Number.isFinite(v.turn)) return null;
+  try {
+    return { terminal: parseTerminal(v.terminal), sent: v.sent, turn: v.turn };
+  } catch {
+    return null;
+  }
+}
+
+const parseReplaced = (v: Record<string, unknown> | null): Replaced | null =>
+  v && typeof v.s === "object" && v.s !== null && typeof (v.s as { s?: unknown }).s === "string" && typeof v.end === "string"
+    && typeof v.failed === "boolean" && Array.isArray(v.skipped) && v.skipped.every((x) => typeof x === "string") && typeof v.tail === "string"
+    ? v as Replaced : null;
 
 export async function readChildFiles(dir: AbsPath, now = Date.now()): Promise<ChildFiles> {
   const names = await readdir(dir).catch(() => [] as string[]);
-  const doneRounds = roundOf(names, /^done-(\d+)\.json$/);
-  const json = async (f: string) => JSON.parse(await readFile(join(dir, f), "utf8")) as Record<string, unknown>;
-  const last = doneRounds > 0 ? await json(`done-${doneRounds}.json`) : null;
-  const started = names.includes("started.json") ? (await json("started.json")) as ChildFiles["started"] : null;
-  // The child can write this file, so anything but a bare child name is ignored rather than resolved as a path, and never
-  // thrown, so a forged marker cannot crash its parent's wait either.
-  const respawnedAs = names.includes("respawned-as")
-    ? await readFile(join(dir, "respawned-as"), "utf8").then((s) => parseChildName(s.trim())).catch(() => null) : null;
-  const launchFailed = names.includes("launch-failed") ? await readFile(join(dir, "launch-failed"), "utf8") : null;
+  let doneRounds = 0;
+  let last: Record<string, unknown> | null = null;
+  for (const n of roundsOf(names, DONE)) {
+    last = await readJsonObject(join(dir, `done-${n}.json`));
+    if (last) { doneRounds = n; break; }
+  }
+  const started = parseStarted(await readJsonObject(join(dir, "started.json")));
+  // Anything but a bare child name is ignored rather than resolved as a path.
+  const respawnedAs = await readRegular(join(dir, "respawned-as")).then((s) => s === null ? null : parseChildName(s.trim())).catch(() => null);
+  const launchFailed = await readRegular(join(dir, "launch-failed"));
+  const nudged = (await readRegular(join(dir, `nudged-${doneRounds + 1}`)))?.trim() ?? "";
   const clock = await stat(launchPath(dir)).then((s) => s.mtimeMs, () => 0);
   return {
     doneRounds,
-    collectedRounds: roundOf(names, /^collected-(\d+)\.json$/),
+    collectedRounds: roundsOf(names, COLLECTED)[0] ?? 0,
     lastVerdict: last && VERDICTS.includes(last.verdict as Verdict) ? last.verdict as Verdict : null,
     started,
     launchFailed,
     launching: !started && launchFailed === null && now - clock < IN_FLIGHT_MS,
     delivered: names.includes("delivered"),
     unstarted: new Set(names.flatMap((n) => (n.startsWith("unstarted-") ? [Number(n.slice(10))] : []))),
-    nudgedTurn: names.includes(`nudged-${doneRounds + 1}`) ? Number(await readFile(join(dir, `nudged-${doneRounds + 1}`), "utf8")) : null,
+    nudgedTurn: /^-?\d+$/.test(nudged) ? Number(nudged) : null,
     surfaced: new Set(names.flatMap((n) => (n.startsWith("surfaced-") ? [n.slice(9)] : []))),
     respawnedAs,
-    replaced: names.includes("replaced.json") ? (await json("replaced.json")) as Replaced : null,
+    replaced: parseReplaced(await readJsonObject(join(dir, "replaced.json"))),
     told: new Set(names.flatMap((n) => (n.startsWith("told-") ? [n.slice(5)] : []))),
   };
 }
@@ -258,8 +305,8 @@ export function parseChildName(s: string): ChildName {
 }
 
 // git runs here and nowhere else in src/.
-async function git(cwd: string, args: readonly string[], env: Record<string, string> = {}): Promise<string> {
-  const p = Bun.spawn(["git", ...args], { cwd, env: { ...process.env, ...env }, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+async function git(cwd: string, args: readonly string[], env: Record<string, string> = {}, input?: string): Promise<string> {
+  const p = Bun.spawn(["git", ...args], { cwd, env: { ...process.env, ...env }, stdin: input === undefined ? "ignore" : new Blob([input]), stdout: "pipe", stderr: "pipe" });
   const [out, err, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
   if (code !== 0) throw new Error(`git ${args[0]}: ${err.trim() || `exit ${code}`}`);
   return out.trim();
@@ -284,6 +331,15 @@ async function treeId(cwd: AbsPath, scratch: string): Promise<string | null> {
   // A copy of the real index keeps git's stat cache, so only changed files are hashed, and the real index is never touched.
   await copyFile(resolvePath(cwd, index), scratch).catch(() => undefined); // a repository with no commit has no index yet
   try {
+    // An assume-unchanged or skip-worktree entry is never compared with the file, so a copied flag would hide an edit.
+    // Clearing them on the copy alone keeps its stat cache for every other entry. One flag per call: update-index applies
+    // only the first of the two (measured on git 2.56).
+    const entries = (await git(cwd, ["ls-files", "-z", "-v"], { GIT_INDEX_FILE: scratch })).split("\0").filter((e) => e[1] === " ");
+    const flags = [["--no-assume-unchanged", (t: string) => t !== t.toUpperCase()], ["--no-skip-worktree", (t: string) => t.toUpperCase() === "S"]] as const;
+    for (const [flag, set] of flags) {
+      const paths = entries.filter((e) => set(e[0]!)).map((e) => e.slice(2));
+      if (paths.length) await git(cwd, ["update-index", flag, "-z", "--stdin"], { GIT_INDEX_FILE: scratch }, paths.join("\0") + "\0");
+    }
     await git(cwd, ["add", "-A"], { GIT_INDEX_FILE: scratch });
     return await git(cwd, ["write-tree"], { GIT_INDEX_FILE: scratch });
   } finally {
@@ -301,12 +357,13 @@ async function snapshot(l: Launch): Promise<void> {
   if (id) await writeFile(startTree(l.dir), id);
 }
 
-/** True when a readonly child's working tree differs from its spawn snapshot. Anyone may have written it, not only the child. */
-export async function treeChanged(l: Launch): Promise<boolean> {
+/** Whether a readonly child's working tree differs from its spawn snapshot, or can no longer be read by git, as when its
+ *  .git was removed. Anyone may have written it, not only the child. False when there was no snapshot to compare. */
+export async function treeChanged(l: Launch): Promise<"changed" | "unreadable" | false> {
   const before = await readFile(startTree(l.dir), "utf8").catch(() => null);
   if (!before) return false;
   const now = await treeId(l.cwd, scratchIndex(l.dir)).catch(() => null);
-  return now !== null && now !== before.trim();
+  return now === null ? "unreadable" : now !== before.trim() ? "changed" : false;
 }
 
 // Brief composition.
@@ -366,10 +423,20 @@ export function parsePersona(s: string | null): Persona | null {
 
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "child";
 
-/** `<slug>-<k>[r<n>]-<parent>`, the slug cut so the whole name fits hc's 32 characters. */
+/** A local address as it is. Any other (machine-qualified like `vmx-abc/t1`, or long) as a short tag that is still a
+ *  valid name part: its last segment's slug and a hash of the whole address, so two machines' `t1` stay apart. */
+function parentTag(parent: Terminal): string {
+  if (/^[a-z0-9-]+$/.test(parent) && parent.length <= 16) return parent;
+  const hash = createHash("sha256").update(parent).digest("hex");
+  const last = parent.slice(parent.lastIndexOf("/") + 1).toLowerCase().replace(/[^a-z0-9]+/g, "").slice(0, 6);
+  return last ? `${last}-${hash.slice(0, 6)}` : `p${hash.slice(0, 8)}`;
+}
+
+/** `<slug>-<k>[r<n>]-<parent tag>`, the slug cut so the whole name fits hc's 32 characters. */
 export function childName(stem: string, k: number, attempt: number, parent: Terminal): ChildName {
-  const tail = `-${k}${attempt > 1 ? `r${attempt - 1}` : ""}-${parent}`;
-  const s = slug(stem).slice(0, Math.min(20, 32 - tail.length)).replace(/-+$/, "");
+  const tail = `-${k}${attempt > 1 ? `r${attempt - 1}` : ""}-${parentTag(parent)}`;
+  const budget = Math.min(20, 32 - tail.length);
+  const s = budget > 0 ? slug(stem).slice(0, budget).replace(/-+$/, "") : "";
   if (!s) throw new Refused(`parent address ${parent} leaves no room for a child name`);
   return parseChildName(s + tail);
 }
@@ -442,7 +509,7 @@ export function plan(p: PlanInput): readonly Planned[] {
 
 /** The same child on `seat`, as attempt + 1: same index, brief, isolation and lifecycle, a fresh name and state dir. */
 export function respawnLaunch(l: Launch, seat: ResolvedSeat, cfg: Config, run: AbsPath, g: Grants): Launch {
-  const stem = l.name.slice(0, -(`-${l.parent}`.length)).replace(/r\d+$/, "");
+  const stem = l.name.slice(0, -(`-${parentTag(l.parent)}`.length)).replace(/r\d+$/, "");
   const k = Number(/-(\d+)$/.exec(stem)?.[1] ?? 1);
   const name = childName(stem.replace(/-\d+$/, ""), k, l.attempt + 1, l.parent);
   const dir = childDir(run, name);

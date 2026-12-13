@@ -8,7 +8,7 @@ import { locate, parseAbsPath } from "./config.ts";
 import type { ChildFiles, ChildName, Grants, Launch } from "./child.ts";
 import type { AbsPath, Config, Env, Outcome } from "./config.ts";
 import { hc, hcSocket, HcError, LAUNCH_WAIT_S, parseTerminal, sessionKey, shq, templateDir } from "./hc.ts";
-import type { HcTerminal, Terminal } from "./hc.ts";
+import type { HcState, HcTerminal, Terminal } from "./hc.ts";
 import { collectRound, HAND, newsKey, NUDGE, nextAction, observe } from "./observe.ts";
 import type { ChildState, Hand } from "./observe.ts";
 import type { ResolvedSeat } from "./roles.ts";
@@ -92,8 +92,11 @@ async function collect(rows: Row[], l: Launch, f: ChildFiles, s: ChildState, t: 
     if (next) rows.push(
       `  next: decide yourself: do the task, or spawn it again (another --seat if the model failed). Its last screen is in ${collectedPath(l.dir, round)}.`);
   }
-  if (l.readonly && await treeChanged(l))
+  const tree = l.readonly ? await treeChanged(l) : false;
+  if (tree === "changed")
     rows.push(`  warning: ${l.name} was spawned readonly, but files under ${l.cwd} changed since it started. Check \`git status\` there before you rely on them.`);
+  if (tree === "unreadable")
+    rows.push(`  warning: ${l.name} was spawned readonly, but ${l.cwd} could no longer be verified with git. Check it before you rely on it.`);
   await writeCollected(l.dir, {
     round, state: s.s === "stalled" ? "failed" : s.s, verdict: s.s === "done" ? s.verdict : null,
     report: s.s === "done" ? s.report : null, lifecycle: l.lifecycle, screenTail: tail,
@@ -315,7 +318,7 @@ export async function wait(flags: WaitFlags, env: Env): Promise<Outcome> {
     }
     // `hc send` returns once the turn it started is reported, and a turn that short can end unseen by this wait (measured on
     // the fake); real turns take seconds. Either way the check-in bounds the cost.
-    const news = block(run, seen, Math.min(Math.ceil(remaining / 1000), blocked ? BLOCKED_POLL_S : CHECK_IN_S));
+    const news = block(run, seen, Math.min(Math.ceil(remaining / 1000), blocked ? BLOCKED_POLL_S : CHECK_IN_S), ctx.self.address);
     await sendAll();
     const why = await news;
     // A message is for the agent to read: one more pass to report what changed, then return.
@@ -350,7 +353,7 @@ async function ensureWatcher(self: HcTerminal, bin: AbsPath, env: Env): Promise<
   if (await adopt(self)) return true;
   const fwd = Object.fromEntries(WATCH_ENV.flatMap((k) => (env[k] ? [[k, env[k]!]] : [])));
   try {
-    await hc.daemon({ name: `pstack-watch-${self.address}`, labels: watchLabels(self), env: fwd, command: [bin, "watch", self.address] });
+    await hc.daemon({ name: `pstack-watch-${self.address}`, labels: watchLabels(self), env: fwd, command: [bin, "watch", self.address], parent: self.address });
     return true;
   } catch (e) {
     if (e instanceof HcError) return false;
@@ -423,6 +426,8 @@ export async function watch(main: Terminal, env: Env): Promise<Outcome> {
   const text = await pingText(env);
   let ctx = null as Ctx | null;
   let swept = false;
+  // A ping the main agent took without starting a turn, kept until its turn or state moves so a stuck one is not typed at again.
+  let unstartedPing = null as { turn: number; state: HcState | null } | null;
   // An error ends the watcher on purpose: hc then types its exit note into the main agent, whose `collect` runs the same
   // pass(), shows the fault, and starts a new watcher.
   for (;;) {
@@ -435,6 +440,7 @@ export async function watch(main: Terminal, env: Env): Promise<Outcome> {
     if (ctx?.self.session !== session) {
       ctx = { ...(await context(env, Date.now(), { ...first, session })), fits: () => true };
       swept = false;
+      unstartedPing = null;
     }
     const closed = () => session !== null && !running(session);
     if (closed()) {
@@ -452,8 +458,9 @@ export async function watch(main: Terminal, env: Env): Promise<Outcome> {
       await writeReplaced(x.l.dir, { s: x.s, end, failed: !started, skipped: x.skipped, tail: x.tail });
       if (!started) await settle(x.next);
     }
-    const state = owner.status?.state;
-    const held = p.fresh.length > 0 && (state === "working" || state === "blocked");
+    const state = owner.status?.state ?? null;
+    if (unstartedPing && (owner.turn !== unstartedPing.turn || state !== unstartedPing.state)) unstartedPing = null;
+    const held = p.fresh.length > 0 && (state === "working" || state === "blocked" || unstartedPing !== null);
     // hc reports a turn started with `hc send` only to a wait already running, so sends go out after it starts.
     const news = block(ctx.run, seen, p.blocked || p.fresh.length ? BLOCKED_POLL_S : CHECK_IN_S, main, closed);
     // Awaited together so a throw in the sends still leaves `news` handled.
@@ -461,8 +468,8 @@ export async function watch(main: Terminal, env: Env): Promise<Outcome> {
       await Promise.all(p.sends.map((x) => x.run()));
       // The markers follow the send that was typed, so a refused or failed send leaves the news for the next pass.
       const r = p.fresh.length && !held ? await sendTo(main, text) : null;
-      if (r === "sent" || typeof r === "object" && r !== null)
-        for (const { dir, key } of p.fresh) await writeMarker(dir, { m: "told", key });
+      if (r === "sent") for (const { dir, key } of p.fresh) await writeMarker(dir, { m: "told", key });
+      else if (typeof r === "object" && r !== null) unstartedPing = { turn: r.unstarted, state };
     })()]);
   }
 }

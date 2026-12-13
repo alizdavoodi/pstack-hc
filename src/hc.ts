@@ -1,4 +1,5 @@
-import { mkdirSync, unlinkSync, writeFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { parseAbsPath } from "./config.ts";
 import type { AbsPath, Env } from "./config.ts";
@@ -199,7 +200,8 @@ export const hc = {
     envWords(o.env);
     const line = [...Object.entries(o.env).map(([k, v]) => `${k}=${shq(v)}`), ...o.command.map(shq)].join(" ");
     if (line.includes("\n")) throw new Error("a launch line cannot contain a newline");
-    const tpl = `pstack-hc-${o.name}`;
+    // Unique per launch: the templates folder is shared by every core and session of this user.
+    const tpl = `pstack-hc-${o.name}-${randomUUID().slice(0, 8)}`;
     const dir = templateDir(process.env);
     const file = join(dir, `${tpl}.md`);
     mkdirSync(dir, { recursive: true });
@@ -226,16 +228,16 @@ export const hc = {
       };
     } finally {
       // Safe once `hc run` has returned or its terminal exists: hc has read the template by then (measured).
-      unlinkSync(file);
+      rmSync(file, { force: true });
     }
   },
 
-  /** A plain program as the caller's hc child, with no template and no task. Notify stays on, so hc itself reports its
-   *  exit. No `--rm`: it also suppresses that exit note (measured), and the note matters more than the leftover finished
-   *  record. `env` goes on the line because hc starts programs with the core's environment, not the caller's. */
-  async daemon(o: { name: string; labels: Record<string, string>; env: Readonly<Record<string, string>>; command: readonly string[] }): Promise<Terminal> {
+  /** A plain program as `parent`'s hc child (the caller's when unset), with no template and no task. Notify stays on, so
+   *  hc itself reports its exit. No `--rm`: it also suppresses that exit note (measured), and the note matters more than
+   *  the leftover finished record. `env` goes on the line because hc starts programs with the core's environment, not the caller's. */
+  async daemon(o: { name: string; labels: Record<string, string>; env: Readonly<Record<string, string>>; command: readonly string[]; parent?: Terminal }): Promise<Terminal> {
     // --json goes before `--`, or hc hands it to the program.
-    const r = await call(["run", "--bg", "--json", "--name", o.name, ...labelArgs(o.labels), "--", "env", ...envWords(o.env), ...o.command]);
+    const r = await call(["run", "--bg", "--json", "--name", o.name, ...(o.parent ? ["--parent", o.parent] : []), ...labelArgs(o.labels), "--", "env", ...envWords(o.env), ...o.command]);
     const out: unknown = JSON.parse(r.out);
     return parseTerminal(str(isObj(out) ? out.address : null) ?? bad("address"));
   },
