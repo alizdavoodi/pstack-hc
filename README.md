@@ -1,87 +1,54 @@
-<div align="center">
+<h1 align="center">pstack-hc</h1>
 
-# pstack-hc
+<p align="center"><b>Upstream pstack playbooks for any coding CLI on Linux and macOS.</b><br>Spawn any coding CLI as a subagent, pair every model with its default agent, and follow every child live in its own <code>hc</code> terminal.</p>
 
-Run upstream [pstack](https://github.com/cursor/plugins/tree/main/pstack) skills outside Cursor: spawn any coding CLI as a subagent (each model in its default agent) and follow every child in its own `hc` terminal.
+<p align="center">Works with <b>Claude Code</b>, <b>Codex</b>, <b>pi</b>, <b>oh-my-pi</b>, <b>opencode</b> and <b>Antigravity</b>.</p>
 
-[Why pstack-hc](#why-pstack-hc) | [Overview](#overview) | [Requirements](#requirements) | [Install](#install) | [First run](#first-run) | [Configuration](#configuration) | [Commands](#commands) | [State and worktrees](#state-and-worktrees) | [Sync upstream](#sync-upstream) | [Status](#status) | [License](#license)
+<p align="center">
+  <a href="https://github.com/alizdavoodi/pstack-hc/releases/latest"><img src="https://img.shields.io/github/v/release/alizdavoodi/pstack-hc?label=release&amp;color=80abcf" alt="Latest release"></a>
+  <img src="https://img.shields.io/badge/Linux%20%7C%20macOS-697e92" alt="Linux and macOS">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-9ac7dc" alt="MIT license"></a>
+  <a href="https://github.com/alizdavoodi/pstack-hc/stargazers"><img src="https://img.shields.io/github/stars/alizdavoodi/pstack-hc?style=flat&amp;color=80abcf" alt="GitHub stars"></a>
+</p>
 
-</div>
+<p align="center"><a href="#install"><b>Install</b></a>: ask your agent, run one line, or use Nix.</p>
 
-`pstack-hc` is built on upstream [pstack](https://github.com/cursor/plugins/tree/main/pstack), a collection of coding skills and multi-agent playbooks created by Lauren Tan (`poteto`) in [cursor/plugins](https://github.com/cursor/plugins). Inside Cursor, those playbooks spawn subagents through Cursor's built-in tools. `pstack-hc` does not fork or hand-edit the skill text. Instead, it compiles a pinned revision of upstream `pstack` (plus companion skills bundled from sibling plugins in `cursor/plugins`, such as `deslop` from [cursor-team-kit](https://github.com/cursor/plugins/tree/main/cursor-team-kit)) into a skill tree that works across six coding CLIs. Every spawning step runs `pstack-hc spawn` and collects results with `pstack-hc collect`, while one TOML file chooses which CLI, model, and reasoning effort each role uses.
+Type `/poteto-mode` in Claude Code (or `$poteto-mode` in Codex, `/skill:poteto-mode` in `pi`) and say what you want built. The playbook fans work out across your coding CLIs, each in its own `hc` terminal, using the models and subscriptions you already have.
 
-## Why pstack-hc
+Most coding CLIs only spawn subagents inside their own harness and hide child runs behind opaque tool calls. You can't pair a Claude parent with a Codex reviewer, or watch a stuck child work. `pstack-hc` lifts both limits: it compiles a pinned revision of upstream [pstack](https://github.com/cursor/plugins/tree/main/pstack) (plus companion skills like `deslop`) so every spawn goes through `hc` and one TOML file.
 
-Most coding CLIs only spawn subagents inside their own harness and hide child runs behind opaque tool calls. `pstack-hc` lifts both limits:
-
-- **Any coding CLI as a subagent, with each model in its default agent.** Each role in [Configuration](#configuration) maps to any of the six [supported CLIs](#supported-clis) (`claude`, `codex`, `pi`, `omp`, `opencode`, `agy`), regardless of which CLI you run as your main agent. You can pair every model with the coding agent built for it (for example, Claude models in `claude`, OpenAI models in `codex`, or Gemini models in `agy`), and mix CLIs side by side inside multi-model panels.
-- **Follow every subagent directly in `hc`.** Because each subagent runs in its own live `hc` terminal, you can watch its progress in real time through `hc` or the optional Herdr app, inspect its output, or step in at any point. With `on_done = "retain"` (the default, overridable per role in `[on_done_by_role]`), child terminals stay open after collection so you can review the full session or send follow-up prompts (see [Managing running children](#managing-running-children)).
-
-## Overview
-
-When your main agent runs a pstack skill inside an `hc` terminal, `pstack-hc` manages the subagent lifecycle:
-
-1. **Role routing.** `pstack-hc spawn` reads `~/.config/pstack-hc/config.toml` and maps each role to a seat (a CLI, model, and optional reasoning effort). A role resolves to a single child, a multi-model panel (one child per seat), or a pool (one seat chosen from a different model family than the parent).
-2. **Terminal execution.** Each child starts in its own `hc` terminal with a brief file, a role contract, and CLI-specific permission and sandbox flags.
-3. **Background watching.** A watcher terminal (`pstack-watch-<terminal>`) delivers briefs past startup dialogs, nudges stalled children, retries transient errors up to two times, falls back to another provider on account or quota errors, and sends a message to the main agent when a child has news.
-4. **Collection.** Each child writes its answer to `report.md` and runs `pstack-hc done` to finish a round with a verdict (`DONE`, `PASS`, `ISSUES`, or `BLOCKED`). The main agent runs `pstack-hc collect` to read verdicts, report paths, and terminal status.
-5. **Isolation.** Children spawned with `--environment cloud` work in dedicated git worktrees under `.pstack/worktrees/`.
-
-### Supported CLIs
-
-`pstack-hc` supports Linux and macOS (`x86_64` and `aarch64`) with six coding CLIs as main agents and as child seats:
-
-| CLI | Project | Invoke a skill | Primary skill folder | Extra folders checked by `doctor` |
-| --- | --- | --- | --- | --- |
-| `claude` | Claude Code | `/poteto-mode` | `~/.claude/skills` | None |
-| `codex` | OpenAI Codex CLI | `$poteto-mode` | `~/.codex/skills` | None |
-| `pi` | pi coding agent | `/skill:poteto-mode` | `~/.agents/skills` | `~/.pi/agent/skills` |
-| `omp` | oh-my-pi | `/skill:poteto-mode` | `~/.agents/skills` | `~/.omp/agent/skills` |
-| `opencode` | opencode | `@poteto-mode` | `~/.agents/skills` | `~/.config/opencode/skills` |
-| `agy` | Antigravity CLI | `/poteto-mode` | `~/.gemini/config/skills` | `~/.gemini/antigravity-cli/skills`, `~/.gemini/skills` |
-
-`pstack-hc link` and the Home Manager module both use the primary skill folders. `pstack-hc doctor` inspects both the primary and extra folders for name collisions.
-
-## Requirements
-
-You need these tools on Linux or macOS before installing `pstack-hc`:
-
-- **`hc` ([herdr-core](https://github.com/herdrdev/herdr-core)) on `PATH`.** Install it with `curl -fsSL https://releases.herdr.dev/core/install.sh | sh` or from the [herdr-core repository](https://github.com/herdrdev/herdr-core). Start your main agent inside an `hc` terminal so `HC_TERMINAL_ID` is set. `pstack-hc` refuses to spawn outside `hc` because every child is an `hc` child of the calling terminal. The [Herdr desktop app](https://github.com/herdrdev/herdr-app) is optional and runs on the same core.
-- **At least one supported CLI on `PATH`.** Install `claude`, `codex`, `pi`, `omp`, `opencode`, or `agy`.
-- **`git`.** Required for `--environment cloud` worktrees.
-- The standalone release needs **neither Bun nor Nix**. For a declarative install, use Nix with flakes and optionally Home Manager.
+- **Every model in its default agent.** Map each role to `claude`, `codex`, `pi`, `omp`, `opencode`, or `agy`, and mix CLIs side by side in multi-model panels.
+- **Watch every child live.** Each subagent runs in its own `hc` terminal, so you can read its output, send follow-ups, or step in at any point.
+- **Compiles upstream, never forks.** Builds straight from a pinned [cursor/plugins](https://github.com/cursor/plugins) revision instead of hand-editing skill prose.
+- **Recovers on its own.** A background watcher clears startup dialogs, nudges stalled children, retries transient errors, and falls back to another provider on quota or auth failures.
+- **Safe and isolated.** Approvals stay bounded by default, destructive or login prompts come back to you, and `--environment cloud` children work in dedicated git worktrees.
 
 ## Install
 
-Choose the install method that matches your environment.
+Requires Linux or macOS (`x86_64` or `aarch64`), [`hc`](https://github.com/herdrdev/herdr-core) on `PATH`, at least one supported CLI, and `git` for cloud worktrees. The standalone release needs **neither Bun nor Nix**.
 
-### Without Nix
+If you don't have `hc` yet, install [herdr-core](https://github.com/herdrdev/herdr-core) first (the [Herdr desktop app](https://github.com/herdrdev/herdr-app) is optional and runs on the same core):
+
+```sh
+curl -fsSL https://releases.herdr.dev/core/install.sh | sh
+```
+
+**Ask your agent.** Paste this into your coding CLI:
+
+```text
+Install pstack-hc from https://github.com/alizdavoodi/pstack-hc using the
+one-line installer. Show me the command before you run it.
+```
+
+**Or run one line.** It checks the release's `SHA256SUMS`, installs under `~/.local`, and links skills for every supported CLI on `PATH` without overwriting existing skills.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/alizdavoodi/pstack-hc/main/install.sh | sh
 ```
 
-This downloads the prebuilt binary and skill tree for macOS or glibc Linux (`arm64` or `x64`), verifies the release `SHA256SUMS`, installs under `~/.local`, and runs `pstack-hc link` for supported CLIs on `PATH` without overwriting existing skills. If `~/.local/bin` is not on your `PATH`, the script prints the export line to add.
+Rerun the command to upgrade. Older generations under `~/.local/lib/pstack-hc` stay in place so already-running children keep working. If `~/.local/bin` is not on your `PATH`, the script prints the export line to add.
 
-Set `PSTACK_HC_PREFIX` to install elsewhere (`curl ... | PSTACK_HC_PREFIX="$HOME/tools" sh`), `PSTACK_HC_VERSION` to pin a release tag, or `PSTACK_HC_NO_LINK=1` to skip skill linking.
-
-Rerun the command to upgrade. Older generations under `~/.local/lib/pstack-hc` stay in place so already-running children keep working. If you previously installed manually from source at `~/.local/bin/pstack-hc` or `~/.local/share/pstack-hc`, move those aside before your first run.
-
-To uninstall:
-
-```sh
-pstack-hc link --remove
-rm -rf ~/.local/bin/pstack-hc ~/.local/share/pstack-hc ~/.local/lib/pstack-hc
-```
-
-Substitute your prefix if you set `PSTACK_HC_PREFIX`. Uninstall leaves `~/.config/pstack-hc` and run history in place.
-
-### With Nix and Home Manager
-
-> [!IMPORTANT]
-> If you previously installed upstream `pstack` in Claude Code or `pi`, clean it up before running `home-manager switch`. See [Remove conflicting pstack installs](#remove-conflicting-pstack-installs), or check first with `nix run github:alizdavoodi/pstack-hc -- doctor`.
-
-Add the flake input and pass `homeManagerModules.default` in your `flake.nix`:
+**Using Nix and Home Manager?** Add the flake input and enable `programs.pstack-hc`:
 
 ```nix
 # flake.nix
@@ -105,15 +72,13 @@ Add the flake input and pass `homeManagerModules.default` in your `flake.nix`:
 }
 ```
 
-Enable the module in your `home.nix`:
-
 ```nix
 # home.nix
 {
   programs.pstack-hc = {
     enable = true;
 
-    # Optional: skip linking skills you already maintain yourself.
+    # Optional: skip linking skills you maintain yourself (pstack still reaches its copy in the store).
     # excludeSkills = [ "tdd" ];
 
     # Optional: disable symlinks for CLIs you do not use (all four default to true).
@@ -125,25 +90,22 @@ Enable the module in your `home.nix`:
 }
 ```
 
-Enabling `programs.pstack-hc` puts `pstack-hc` on `PATH` and creates one symlink per skill in `~/.claude/skills`, `~/.agents/skills`, `~/.codex/skills`, and `~/.gemini/config/skills`.
+Enabling `programs.pstack-hc` puts `pstack-hc` on `PATH` and creates one symlink per skill in `~/.claude/skills`, `~/.agents/skills`, `~/.codex/skills`, and `~/.gemini/config/skills`. (`nix flake show` prints `homeManagerModules` as `unknown` because Nix only validates built-in output schemas; the module still evaluates normally.)
 
-If you list a skill name in `excludeSkills`, Home Manager skips linking that skill into those four folders. Your own skill keeps handling the slash command, while pstack's copy stays inside the Nix store tree where other pstack skills reach it by absolute path.
+<details>
+<summary><b>Using Nix without Home Manager</b> (<code>nix profile</code>, <code>nix run</code>, or local <code>nix build</code>)</summary>
 
-> [!NOTE]
-> `nix flake show` reports `homeManagerModules` as `unknown` because Nix only validates built-in flake output schemas. The module still evaluates normally.
-
-### With Nix (without Home Manager)
-
-Run the CLI once without installing:
+Run once without installing:
 
 ```sh
 nix run github:alizdavoodi/pstack-hc -- --help
 ```
 
-Install into your Nix profile:
+Install into your Nix profile and link skills for the CLIs on `PATH`:
 
 ```sh
 nix profile install github:alizdavoodi/pstack-hc
+pstack-hc link
 ```
 
 After `nix profile upgrade pstack-hc`, rerun `pstack-hc link`. Before `nix profile remove pstack-hc`, run `pstack-hc link --remove`.
@@ -154,22 +116,37 @@ Or build from a local clone:
 git clone https://github.com/alizdavoodi/pstack-hc.git
 cd pstack-hc
 nix build
-./result/bin/pstack-hc --help
+./result/bin/pstack-hc link
 ```
 
-The Nix wrapper sets `PSTACK_HC_TREE` and `PSTACK_HC_BIN` to the built store path. Always run the wrapped `bin/pstack-hc` binary rather than calling `bun src/main.ts` directly, because `spawn`, `collect`, `wait`, and `doctor` require the generated skill tree.
+The Nix wrapper sets `PSTACK_HC_TREE` and `PSTACK_HC_BIN` to the store path. Always run the wrapped `bin/pstack-hc` binary rather than calling `bun src/main.ts` directly, because `spawn`, `collect`, `wait`, and `doctor` require the generated skill tree.
 
-Without Home Manager, link skills for the CLIs on PATH:
+</details>
+
+<details>
+<summary><b>Install options and uninstall</b> (custom prefix, pinned version, cleanup)</summary>
+
+- `PSTACK_HC_PREFIX` installs elsewhere: `curl -fsSL https://raw.githubusercontent.com/alizdavoodi/pstack-hc/main/install.sh | PSTACK_HC_PREFIX="$HOME/tools" sh`
+- `PSTACK_HC_VERSION` pins a release tag.
+- `PSTACK_HC_NO_LINK=1` skips skill linking.
+- If you previously installed manually from source at `~/.local/bin/pstack-hc` or `~/.local/share/pstack-hc`, move those aside before your first run.
+- To choose a specific CLI or omit skill names when linking, see `pstack-hc link --help`.
+
+To uninstall (substituting your prefix if you set `PSTACK_HC_PREFIX`):
 
 ```sh
-pstack-hc link
+pstack-hc link --remove
+rm -rf ~/.local/bin/pstack-hc ~/.local/share/pstack-hc ~/.local/lib/pstack-hc
 ```
 
-Use `./result/bin/pstack-hc link` after a local build. To choose a CLI or omit skill names, see `pstack-hc link --help`.
+Uninstall leaves `~/.config/pstack-hc` and run history in place.
 
-### Remove conflicting pstack installs
+</details>
 
-A second pstack installation in front of a CLI shadows `pstack-hc`. `pstack-hc doctor` checks for these conflicts and fails without deleting anything (paths are printed as expanded absolute paths under `$HOME`):
+<details>
+<summary><b>Already have upstream pstack installed?</b> Clear conflicts first</summary>
+
+A second pstack install in front of a CLI shadows `pstack-hc`. Check with `pstack-hc doctor` (or `nix run github:alizdavoodi/pstack-hc -- doctor` before `home-manager switch`); `doctor` reports conflicts without deleting anything:
 
 ```text
 FAIL  conflict: the upstream Claude plugin pstack@cursor-plugins is enabled in /Users/you/.claude/settings.json
@@ -178,69 +155,77 @@ FAIL  conflict: /Users/you/.claude/rules/pstack-models.md exists
 FAIL  conflict: /Users/you/.pi/agent/pstack-models.md exists
 ```
 
-Before switching or starting your first run, clear any conflicts that apply to your machine:
+Clear any that apply:
 
 1. Disable `pstack@cursor-plugins` in `~/.claude/settings.json`.
 2. Remove any `pstack-pi` or `pstack-claude` package from `~/.pi/agent/settings.json`.
-3. Delete `~/.claude/rules/pstack-models.md` and `~/.pi/agent/pstack-models.md`. `config.toml` replaces both files.
-4. Move or exclude any unmanaged folder whose name matches a pstack skill in the skill folders listed under [Supported CLIs](#supported-clis). Home Manager refuses to overwrite unmanaged folders in its four managed folders (`~/.claude/skills`, `~/.agents/skills`, `~/.codex/skills`, and `~/.gemini/config/skills`). `excludeSkills` skips only those four folders.
+3. Delete `~/.claude/rules/pstack-models.md` and `~/.pi/agent/pstack-models.md` (`config.toml` replaces both).
+4. Move or exclude any unmanaged folder whose name matches a pstack skill in the skill folders listed under [Every model in its own agent](#every-model-in-its-own-agent). Home Manager refuses to overwrite unmanaged folders in its four managed folders; `excludeSkills` skips only those four.
 
-When you intentionally keep your own skills, `doctor` prints a warning instead of a failure:
+When you intentionally keep your own skills, `doctor` warns instead of failing:
 
 ```text
 warn  skills /Users/you/.claude/skills: 2 names are not pstack-hc's and shadow pstack's: deslop, tdd
 ```
 
-## First run
+</details>
 
-1. Start your main coding agent inside an `hc` terminal, for example `hc run claude` or a tab in the Herdr app.
-2. Generate your initial configuration file:
+Then start your agent inside an `hc` terminal and initialize your config:
 
-   ```sh
-   pstack-hc setup
-   ```
+```sh
+hc run claude       # or open a tab in the Herdr app (HC_TERMINAL_ID must be set)
+pstack-hc setup     # writes ~/.config/pstack-hc/config.toml from detected CLIs
+pstack-hc doctor    # checks hc, seats, conflicts, and prints your role table
+```
 
-   `setup` detects installed CLIs and their listed models, drops seats your machine cannot run, and writes `~/.config/pstack-hc/config.toml`. It never overwrites an existing file. To regenerate the config later after installing a new CLI or upgrading `pstack-hc`, move `config.toml` aside and run `pstack-hc setup` again.
-3. Validate your environment from inside the `hc` terminal:
+`setup` drops seats your machine cannot run and never overwrites an existing config (move `config.toml` aside to regenerate it later). Once `doctor` is green, list every installed skill with `ls "$(pstack-hc where pstack)/skills"`, read the full manual with `pstack-hc --skill`, and try `/poteto-help` or `/poteto-mode` (`$poteto-mode` in Codex, `/skill:poteto-mode` in `pi` or `omp`, `@poteto-mode` in `opencode`).
 
-   ```sh
-   pstack-hc doctor
-   ```
+## See every subagent live
 
-   Fix any `FAIL` lines and rerun `pstack-hc doctor`. `doctor` checks `hc` reachability, every configured seat, conflicting installs, skill collisions, and prints the resolved role table.
-
-4. List your installed skills with `ls "$(pstack-hc where pstack)/skills"`. Start with `poteto-help` or `poteto-mode` using your CLI's invocation syntax from [Supported CLIs](#supported-clis), such as `/poteto-help` in Claude Code or `agy`, `$poteto-help` in Codex, `/skill:poteto-help` in `pi` or `omp`, or `@poteto-help` in `opencode`.
-
-To read the full operational manual that pstack skills reference, run `pstack-hc --skill`.
-
-### What a run looks like
-
-When a skill spawns subagents, the main agent writes a brief to a file and passes that file path to `pstack-hc spawn`:
+When a playbook spawns subagents, the main agent writes a brief to a file and calls `pstack-hc spawn`. `spawn` starts each child in its own `hc` terminal, starts the background watcher (`pstack-watch-<terminal>`), and returns immediately:
 
 ```sh
 printf 'List all exported functions in src/roles.ts and explain what each returns.\n' > brief.md
 pstack-hc spawn general brief.md
 ```
 
-`spawn` starts the child terminal, ensures the background watcher is running, and returns right away:
-
 ```text
 general-1-t1s3  t52  claude:opus xhigh  started
 next: end your turn or do other work. The message "pstack-hc: subagent news. Run `pstack-hc collect`." arrives when a child finishes or needs you.
 ```
 
-When the child finishes, the watcher sends that message to the main agent. Running `pstack-hc collect` prints the verdict, elapsed time, report file path, and terminal status:
+Each child writes its answer to `report.md` and calls `pstack-hc done` with a verdict (`DONE`, `PASS`, `ISSUES`, or `BLOCKED`). While it runs, the watcher clears startup dialogs, nudges stalled children, retries transient errors up to two times, falls back to another provider on quota or auth errors, and pings the main agent when there is news.
+
+Running `pstack-hc collect` returns the verdict, elapsed time, report path, and terminal status:
 
 ```text
 general-1-t1s3  done DONE  2m  report=/Users/you/.local/state/pstack-hc/runs/t1s3-1796130926851/general-1-t1s3/report.md  retained
 nothing pending
 ```
 
-## Configuration
+Because children stay open by default (`on_done = "retain"`, overridable per role in `[on_done_by_role]`), you inspect or steer any child with plain `hc`:
 
-One file at `~/.config/pstack-hc/config.toml` (or `$XDG_CONFIG_HOME/pstack-hc/config.toml`) configures every main CLI.
+- `hc read --lines 40 <child>` reads the terminal without disturbing it.
+- `hc send <child> "<text>"` sends a follow-up prompt for another round.
+- `hc interrupt <child>` stops the active turn.
+- `hc kill <child> && hc rm <child>` stops and removes a running or retained child.
 
-The block below is an annotated example after hand-editing. `pstack-hc setup` generates a starting file with an empty `[on_done_by_role]` table and only the seats your machine can run. Replace the example model IDs with models your installed CLIs accept.
+## Every model in its own agent
+
+Six coding CLIs work both as your main agent and as child seats:
+
+| CLI | Project | Invoke a skill | Primary skill folder | Extra folders checked by `doctor` |
+| --- | --- | --- | --- | --- |
+| `claude` | Claude Code | `/poteto-mode` | `~/.claude/skills` | None |
+| `codex` | OpenAI Codex CLI | `$poteto-mode` | `~/.codex/skills` | None |
+| `pi` | pi coding agent | `/skill:poteto-mode` | `~/.agents/skills` | `~/.pi/agent/skills` |
+| `omp` | oh-my-pi | `/skill:poteto-mode` | `~/.agents/skills` | `~/.omp/agent/skills` |
+| `opencode` | opencode | `@poteto-mode` | `~/.agents/skills` | `~/.config/opencode/skills` |
+| `agy` | Antigravity CLI | `/poteto-mode` | `~/.gemini/config/skills` | `~/.gemini/antigravity-cli/skills`, `~/.gemini/skills` |
+
+`pstack-hc link` and the Home Manager module manage the primary folders. `pstack-hc doctor` inspects both primary and extra folders for collisions.
+
+One file at `~/.config/pstack-hc/config.toml` (or `$XDG_CONFIG_HOME/pstack-hc/config.toml`) routes every role across your installed CLIs. The example below is annotated after hand-editing; `pstack-hc setup` generates a starting file with an empty `[on_done_by_role]` table and only seats your machine can run (replace example model IDs with models your CLIs accept):
 
 ```toml
 budget    = "large"    # default effort for seats without one: unlimited | large | medium | small
@@ -267,18 +252,21 @@ fast     = "claude:haiku low"
 fallback = ["codex:gpt-6.1-sol high", "inherit-parent"]
 ```
 
-After every edit to `config.toml`, run `pstack-hc doctor`. `doctor` prints every config error one per line, whereas `spawn` and `collect` print only the first line of a config error and exit `70`.
+Run `pstack-hc doctor` after every edit to `config.toml`. `doctor` lists every config error one per line, whereas `spawn` and `collect` print only the first error line and exit `70`.
 
-### Configuration rules
+<details>
+<summary><b>Configuration rules</b> (seats, effort levels, role kinds, model checks)</summary>
 
 - **Seats.** Write `"<cli>:<model> [effort]"` or `"inherit-parent"`. `inherit-parent` runs the child on the calling agent's own CLI and model.
-- **Effort levels and budget.** Valid effort levels are `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, and `max`. When a seat omits an effort, `budget` supplies the target (`unlimited` maps to `max`, `large` to `xhigh`, `medium` to `high`, and `small` to `medium`) and clamps it to the closest level the model supports. A seat that names an effort pins it, so `--effort` on `spawn` leaves it unchanged.
-- **Role kinds.** A single role takes one seat. A panel role (such as `"arena runners"` or `"interrogate reviewers"`) takes a list and starts one child per seat. A pool role (`"arena cross-judge pool"`) takes a list and picks one seat from a different model family than the parent or `--unlike` target. `fallback` is a chain tried in order when a child fails with an account, billing, auth, or missing-model error.
-- **Model checks.** `pi` (`pi --list-models`), `omp` (`omp models --json`), `opencode` (`opencode api get /api/model`), and `agy` (`agy models`) expose live model catalogs that `setup` and `doctor` validate. `claude` and `codex` have no model-listing command, so `doctor` prints `warn` for their seats instead of failing.
+- **Effort levels and budget.** Valid effort levels are `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, and `max`. When a seat omits an effort, `budget` supplies the target (`unlimited` -> `max`, `large` -> `xhigh`, `medium` -> `high`, `small` -> `medium`) and clamps it to the closest level the model supports. A seat that names an effort pins it, so `--effort` on `spawn` leaves it unchanged.
+- **Role kinds.** A single role takes one seat. A panel role (`"arena runners"`, `"interrogate reviewers"`) takes a list and starts one child per seat. A pool role (`"arena cross-judge pool"`) takes a list and picks one seat from a different model family than the parent or `--unlike` target. `fallback` is a chain tried in order on account, billing, auth, or missing-model errors.
+- **Model checks.** `pi` (`pi --list-models`), `omp` (`omp models --json`), `opencode` (`opencode api get /api/model`), and `agy` (`agy models`) expose live model catalogs validated by `setup` and `doctor`. `claude` and `codex` have no model-listing command, so `doctor` prints `warn` for their seats instead of failing.
 
-### Child approval modes
+</details>
 
-`approvals` controls the permission flags passed to each child CLI:
+## Approvals stay under your control
+
+`approvals` sets the permission flags passed to each child CLI (`auto` by default):
 
 | CLI | `approvals = "auto"` (default) | `approvals = "full"` |
 | --- | --- | --- |
@@ -289,11 +277,26 @@ After every edit to `config.toml`, run `pstack-hc doctor`. `doctor` prints every
 | `opencode` | Default permissions (no `--auto` flag) | `--auto` |
 | `agy` | `--mode accept-edits --sandbox` | `--dangerously-skip-permissions` |
 
-When a child stops at a startup dialog or permission prompt, `pstack-hc` never answers the prompt itself. It prints a `blocked` row so the main agent inspects the child's screen with `hc read --lines 30 <child>`, approves benign prompts with `hc keys <child> ...`, and escalates destructive actions or login prompts to you. Run `pstack-hc --skill` to read the full approval policy.
+When a child stops at a startup dialog or permission prompt, `pstack-hc` never answers the prompt itself. It surfaces a `blocked` row so the main agent inspects the screen with `hc read --lines 30 <child>`, approves benign prompts with `hc keys <child> ...`, and leaves destructive actions and sign-ins to you. Run `pstack-hc --skill` to read the full approval policy.
+
+## Isolated worktrees, clean state
+
+Children spawned with `--environment cloud` work in dedicated git worktrees at `<repo>/.pstack/worktrees/<child>` on branch `pstack/<child>`. `pstack-hc` adds `.pstack/` to the repository's `info/exclude` and never deletes worktrees or run history.
+
+What the parent trusts (each child's `launch.json` and readonly snapshot) lives in `<run>/.parent/<child>/`, outside the state directory a sandboxed child can write. A child on a seat with no sandbox can still write anywhere the user can.
+
+<details>
+<summary><b>State layout, <code>$XDG_STATE_HOME</code>, and launch templates</b></summary>
+
+- **Run state.** `~/.local/state/pstack-hc/runs/<terminal>-<created-ms>[-<session-pid>]/<child>/` (or under `$XDG_STATE_HOME`) stores `brief.md`, `report.md`, markers, and saved screen tails (`collected-<round>.json`). Nested children live under `<child>/sub/`. Inside an `hc` terminal, `pstack-hc where store` prints the active run folder (or `<child>/sub/` for a child).
+- **`$XDG_STATE_HOME` and `hc`.** `hc` also reads `$XDG_STATE_HOME` to find its core socket. Keep `$XDG_STATE_HOME` aligned with the running `hc` core, or set `HC_SOCKET` to the core socket path.
+- **Launch templates.** Each spawn writes a single-use template in `~/.config/herdr-core/templates` (or `$XDG_CONFIG_HOME/herdr-core/templates`) and removes it once `hc run` creates the terminal.
+
+</details>
 
 ## Commands
 
-Run `pstack-hc` (or `pstack-hc --help`) for a command summary, and `pstack-hc <command> --help` for full flag syntax.
+Run `pstack-hc` (or `pstack-hc --help`) for a summary, and `pstack-hc <command> --help` for full flag syntax.
 
 | Command | Caller | Purpose |
 | --- | --- | --- |
@@ -302,53 +305,38 @@ Run `pstack-hc` (or `pstack-hc --help`) for a command summary, and `pstack-hc <c
 | `pstack-hc doctor` | Operator | Validate `hc`, seats, conflicts, and skill collisions, then print the resolved role table. |
 | `pstack-hc spawn <role> <brief.md>...` | Parent | Start children (`seats x brief files`). |
 | `pstack-hc collect [child...]` | Parent | Print finished reports and pending children without blocking or sending. |
-| `pstack-hc wait [child...]` | Parent | Blocking collection for callers without a watcher, such as nested children. Waits up to 100 s for news (up to 110 s total if it starts a redelivery or retry). |
+| `pstack-hc wait [child...]` | Parent | Blocking collection for callers without a watcher (such as nested children); waits up to 100 s for news (up to 110 s total on redelivery or retry). |
 | `pstack-hc done [--status V]` | Child | Mark the current round complete (`DONE`, `PASS`, `ISSUES`, or `BLOCKED`) after writing `report.md`. |
-| `pstack-hc where <fact>` | Any | Print a CLI-specific path or string. Works anywhere: `pstack`, `transcripts /abs/path`. Needs an `hc` terminal: `store`, `skills`, `rules`, `invoke <skill>`, `transcripts [child]`. |
-| `pstack-hc watch <main>` | Internal | Background watcher started by `spawn` or `collect`. You do not run this directly. |
-| `pstack-hc --skill` | Any | Print the full operational manual (spawning skills embed its spawn block and reference this command). |
+| `pstack-hc where <fact>` | Any | Print a CLI-specific path or string. Anywhere: `pstack`, `transcripts /abs/path`. Inside `hc`: `store`, `skills`, `rules`, `invoke <skill>`, `transcripts [child]`. |
+| `pstack-hc watch <main>` | Internal | Background watcher started by `spawn` or `collect`. Not run directly. |
+| `pstack-hc --skill` | Any | Print the full operational manual referenced by spawning skills. |
 
-Exit codes are `0` for success (including bare `pstack-hc`), `1` for a refusal or `doctor` failure, `2` for a usage error, and `70` for an internal failure or an uncaught precondition error (such as running `collect` or `wait` outside `hc`, or running `spawn` or `collect` with an invalid `config.toml`).
+Exit codes: `0` success (including bare `pstack-hc`), `1` refusal or `doctor` failure, `2` usage error, `70` internal failure or uncaught precondition error (such as running `collect` or `wait` outside `hc`, or running `spawn` or `collect` with an invalid `config.toml`).
 
-### Managing running children
+<details>
+<summary><b>Syncing upstream and verification status</b></summary>
 
-Because children run as `hc` terminals (and stay alive after collection when `on_done = "retain"`), you inspect or control them with plain `hc` commands:
+**Sync upstream.** The pinned [cursor/plugins](https://github.com/cursor/plugins) revision (source of [pstack](https://github.com/cursor/plugins/tree/main/pstack) and companion skills in `port/companions.json`) lives in `flake.lock`. Ask an agent in this repo to sync upstream; it follows `.agents/skills/sync-upstream/SKILL.md`, diffs the old and new trees, runs the generator checks, ports any required changes, and updates `flake.lock` last. Run `pstack-hc doctor` after a sync in case role names changed.
 
-- `hc read --lines 40 <child>` reads the child's terminal output without disturbing it.
-- `hc send <child> "<text>"` sends a follow-up prompt for another round.
-- `hc interrupt <child>` stops the child's active turn.
-- `hc kill <child> && hc rm <child>` stops and removes a running or retained child terminal.
+**Verified today:**
 
-## State and worktrees
+- Unit tests, generator checks, CLI invariants, and doc checks (`bun test test/unit`, `nix flake check`, `nix build`).
+- Hermetic integration suite (`bun test`) covering `spawn`, `collect`, `wait`, `watch`, `done`, retries, fallback, nudges, approval dialogs, and terminal lifecycles against fake CLIs in a private `hc` core.
+- State-model protocol checks (`bun run test:tear`; known-bug interleavings are currently masked, listed via `--masks`).
+- Home Manager install (`nix/home-manager.nix`) applied to a real user home with all four managed skill folders.
+- Live sessions on Claude Code (`bash verify/live.sh claude`), `agy` (`auto` and `full` approvals), `opencode`, and measured `omp` launch flags (`omp 18.18.8` and `18.19.0`).
 
-- **Run state.** `~/.local/state/pstack-hc/runs/<terminal>-<created-ms>[-<session-pid>]/<child>/` (or under `$XDG_STATE_HOME`) stores each child's `brief.md`, `report.md`, markers, and saved screen tails (`collected-<round>.json`). What the parent acts on, each child's `launch.json` and readonly snapshot, lives in `<run>/.parent/<child>/`, outside the state dir a sandboxed child may write. A child on a seat with no sandbox can write anywhere the user can. Nested children live under `<child>/sub/`. Inside an `hc` terminal, `pstack-hc where store` prints the active run folder for a main agent, or `<child>/sub/` for a child. `pstack-hc` never deletes files in this directory.
-- **`$XDG_STATE_HOME` and `hc`.** `hc` also reads `$XDG_STATE_HOME` to locate its core socket. Keep `$XDG_STATE_HOME` aligned with the running `hc` core, or set `HC_SOCKET` to the core socket path.
-- **Git worktrees.** Children spawned with `--environment cloud` work in `<repo>/.pstack/worktrees/<child>` on branch `pstack/<child>`. `pstack-hc` appends `.pstack/` to the repository's `info/exclude` and never deletes worktrees.
-- **Launch templates.** Each spawn writes a single-use template in `~/.config/herdr-core/templates` (or `$XDG_CONFIG_HOME/herdr-core/templates`) and removes it once `hc run` creates the terminal.
+**Not yet verified end-to-end with live providers:**
 
-## Sync upstream
-
-The pinned upstream [cursor/plugins](https://github.com/cursor/plugins) revision (source of [pstack](https://github.com/cursor/plugins/tree/main/pstack) and bundled companion skills in `port/companions.json`) lives in `flake.lock`. To update it, ask an agent in this repository to sync upstream. It follows `.agents/skills/sync-upstream/SKILL.md`, which diffs the old and new upstream trees, runs the generator checks, ports any required changes, and updates `flake.lock` last. After a sync, check `config.toml` with `pstack-hc doctor` in case any role names changed.
-
-## Status
-
-What is verified today:
-
-- **Unit tests and build checks.** `nix flake check` and `nix build` run the generator checks, CLI invariants, doc checks, and pure unit tests (`bun test test/unit`).
-- **Hermetic integration tests.** `bun test` tests `spawn`, `collect`, `wait`, `watch`, `done`, retries, fallback, nudges, approval dialogs, and terminal lifecycles against fake CLIs in a private `hc` core.
-- **Protocol models.** `bun run test:tear` runs state-model tests for child completion and the wait loop. Known-bug interleavings are currently masked (`--masks` lists them).
-- **Home Manager install.** `nix/home-manager.nix` has been applied to a real user home with all four managed skill folders.
-- **Live CLI sessions.** Real Claude Code children (`bash verify/live.sh claude`), live `agy` main and child sessions (both `auto` and `full` approvals), live `opencode` main and child sessions, and measured `omp` launch flags (`omp 18.18.8` and `18.19.0`) have been verified.
-
-What has not been verified end-to-end with live providers:
-
-- Real Codex main or child sessions. Codex launch and sandbox flags were measured with `codex sandbox`, and Codex handling of upstream skills marked explicit-only is untested.
+- Real Codex main or child sessions (launch and sandbox flags were measured with `codex sandbox`; Codex handling of upstream explicit-only skills is untested).
 - Live failure recovery (account fallback, transient retries, and stalled-child nudges) against real providers outside the hermetic suite.
 
-## Maintainers
+</details>
 
-See `AGENTS.md` for maintainer guardrails; structural invariants are enforced by `bun test test/unit`, `bun test`, `nix flake check`, and `nix build -L`.
+<p align="center">⭐ If this looks useful, <b>a star helps others find it.</b></p>
 
-## License
+## Learn more
 
-MIT, see `LICENSE`. The upstream pstack skills and the bundled `deslop` skill come from [cursor/plugins](https://github.com/cursor/plugins) under their own MIT licenses, reproduced in `NOTICE`.
+[Maintainers](AGENTS.md) · [License](LICENSE) · [Upstream notices](NOTICE) · [Upstream pstack](https://github.com/cursor/plugins/tree/main/pstack) · [herdr-core](https://github.com/herdrdev/herdr-core) · [Herdr app](https://github.com/herdrdev/herdr-app)
+
+MIT licensed. Built on upstream [pstack](https://github.com/cursor/plugins/tree/main/pstack) (and companion skills such as `deslop` from [cursor-team-kit](https://github.com/cursor/plugins/tree/main/cursor-team-kit)) by Lauren Tan (`poteto`) in [cursor/plugins](https://github.com/cursor/plugins); see [NOTICE](NOTICE).
