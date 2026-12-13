@@ -347,7 +347,7 @@ What has not been verified end-to-end with live providers:
 
 ## Maintainers
 
-See `AGENTS.md` for architecture boundaries, generator checks, placeholder rules, and test commands (`bun test test/unit`, `bun test`, `nix flake check`, `nix build -L`).
+See `AGENTS.md` for maintainer guardrails; structural invariants are enforced by `bun test test/unit`, `bun test`, `nix flake check`, and `nix build -L`.
 
 ## License
 

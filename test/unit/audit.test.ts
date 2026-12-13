@@ -1,7 +1,9 @@
 import { beforeAll, expect, test } from "bun:test";
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { draftConfig } from "../../src/doctor.ts";
+import { PORT_ROLES } from "../../src/roles.ts";
 
 // Runs the worktree audit exactly as the build patches it, against a scratch repo whose HOME holds fixture transcript folders.
 const ROOT = join(import.meta.dir, "../..");
@@ -74,4 +76,11 @@ test("a worktree's own recent chat in any CLI holds it; no recent chat anywhere 
 test("when the executable cannot be reached, no worktree is safe and the last chat is unknown", () => {
   const r = audit(false);
   for (const n of ["own-chat", "codex-chat", "old-chat", "quiet"]) expect(r[n], n).toEqual({ last: "?", bucket: "verify-recent-chat" });
+});
+
+test("src/doctor.ts setup TEMPLATE defines the exact upstream roles plus PORT_ROLES", () => {
+  const upstream = (JSON.parse(readFileSync(join(dir, "tree/roles.json"), "utf8")) as { roles: { name: string }[] }).roles.map((r) => r.name);
+  const templateRoles = Object.keys((Bun.TOML.parse(draftConfig(() => true)) as { roles: Record<string, unknown> }).roles);
+  const expected = [...upstream, ...Object.keys(PORT_ROLES)].sort();
+  expect(templateRoles.sort(), "src/doctor.ts TEMPLATE roles drifted from upstream roles.json + PORT_ROLES; update TEMPLATE in src/doctor.ts").toEqual(expected);
 });

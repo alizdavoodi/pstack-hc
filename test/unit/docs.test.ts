@@ -2,10 +2,8 @@ import { expect, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 
-// The maintainer docs restate three lists the code owns: the placeholders each renderer fills, the files that exist, and
-// the fixtures a script reads. Each drifted once with nothing failing: AGENTS.md's table omitted {{ping}} while G8
-// required it (1ccfedb), six files still named DESIGN.md after d66ade7 deleted it (d6ac95c), and four fixtures read by
-// no script survived a layout live.sh had stopped creating (1ccfedb).
+// Keep doc references, port prose placement, template placeholders/tags, and verify fixtures honest without duplicating
+// code-owned tables in maintainer prose.
 const ROOT = join(import.meta.dir, "../..");
 const read = (p: string) => readFileSync(join(ROOT, p), "utf8");
 const DOCS = [
@@ -14,6 +12,24 @@ const DOCS = [
   ...(readdirSync(join(ROOT, ".agents/skills"), { recursive: true }) as string[])
     .filter((f) => f.endsWith(".md")).map((f) => join(".agents/skills", f)),
 ];
+
+const IGNORED_DIRS = new Set([".git", ".claude", ".orchestrate", ".pstack", "node_modules", "result"]);
+const ALLOWED_MD = /^(?:AGENTS\.md|README\.md|port\/[^/]+\.md|\.agents\/skills\/.+\.md|verify\/fixtures\/[^/]+\.md)$/;
+
+function walkMd(dir = "", out: string[] = []): string[] {
+  for (const entry of readdirSync(join(ROOT, dir), { withFileTypes: true })) {
+    if (entry.isSymbolicLink() || IGNORED_DIRS.has(entry.name)) continue;
+    const rel = dir ? `${dir}/${entry.name}` : entry.name;
+    if (entry.isDirectory()) walkMd(rel, out);
+    else if (entry.name.endsWith(".md")) out.push(rel);
+  }
+  return out;
+}
+
+test("port-owned prose lives only in port/ (no stray .md files in src/, docs/, test/, or elsewhere)", () => {
+  const stray = walkMd().filter((p) => !ALLOWED_MD.test(p)).sort();
+  expect(stray, "port-owned prose belongs in port/ (not src/, docs/, or elsewhere)").toEqual([]);
+});
 
 // A repo-relative path, often with a `:line` suffix, or a bare uppercase doc name such as DESIGN.md: the two shapes the
 // delete left behind.
@@ -47,27 +63,16 @@ test("every file a maintainer doc names exists, so a deleted file stops taking i
   expect(missing, "delete the reference with the file").toEqual([]);
 });
 
-// The two tables sit either side of the sentence that introduces the contract's table.
-const rows = (text: string) => new Set([...text.matchAll(/^\| `\{\{([a-z_]+)\}\}` \|/gm)].map((m) => m[1]));
-const filled = (file: string) => new Set([...read(file).matchAll(/\{\{([a-z_]+)\}\}/g)].map((m) => m[1]));
+test("every placeholder in port/manual.md and every tag in src/child.ts matches its template", () => {
+  const manualPlaceholders = new Set([...read("port/manual.md").matchAll(/\{\{([a-z_]+)\}\}/g)].map((m) => m[1]));
+  expect([...manualPlaceholders].sort(), "port/manual.md placeholders must match what generate.mjs and main.ts fill")
+    .toEqual(["approvals", "fields", "ping", "roles"]);
 
-test("each placeholder table lists what its own file fills, so a row cannot hide in the other table", () => {
-  const agents = read("AGENTS.md");
-  const split = agents.indexOf("`port/contract.md` is filled by");
-  expect(split, "AGENTS.md no longer introduces the contract table").toBeGreaterThan(0);
-  const [manualRows, contractRows] = [rows(agents.slice(0, split)), rows(agents.slice(split))];
-  const [manual, contract] = [filled("port/manual.md"), filled("port/contract.md")];
-  const problems: string[] = [];
-  for (const name of manual) {
-    if (!manualRows.has(name) && !contract.has(name)) problems.push(`the manual table omits {{${name}}}, which port/manual.md fills`);
-    if (!contract.has(name) && contractRows.has(name)) problems.push(`the contract table documents {{${name}}}, which only port/manual.md fills`);
-  }
-  for (const name of contract) {
-    if (!contractRows.has(name) && !manual.has(name)) problems.push(`the contract table omits {{${name}}}, which port/contract.md fills`);
-    if (!manual.has(name) && manualRows.has(name)) problems.push(`the manual table documents {{${name}}}, which only port/contract.md fills`);
-    if (!manualRows.has(name) && !contractRows.has(name)) problems.push(`neither table documents {{${name}}}, which port/contract.md fills`);
-  }
-  expect(problems, "a row in the wrong table is a doc that teaches the wrong file").toEqual([]);
+  const contractTags = new Set([...read("port/contract.md").matchAll(/^\[([a-z-]+)\] /gm)].map((m) => m[1]));
+  const childTagsMatch = read("src/child.ts").match(/const TAGS = \[([^\]]+)\]/);
+  expect(childTagsMatch, "src/child.ts TAGS definition").not.toBeNull();
+  const codeTags = new Set([...childTagsMatch![1]!.matchAll(/"([a-z-]+)"/g)].map((m) => m[1]));
+  expect([...contractTags].sort(), "port/contract.md tags and src/child.ts TAGS must match").toEqual([...codeTags].sort());
 });
 
 test("every verify fixture is read by a script, so a brief nothing starts is deleted", () => {
