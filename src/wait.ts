@@ -32,7 +32,7 @@ const MARKER_POLL_MS = 250;
  *  done marker not in `seen` appears under `run`. `done` never calls hc and a child writes its marker seconds before its turn ends, so
  *  hc alone would leave the marker to the next check-in. `seen` is taken before the pass, so a marker written during it
  *  also wakes. The hc wait starts before the first await, so a send made after the call is reported to it. */
-async function block(run: AbsPath, seen: ReadonlySet<string>, timeoutS: number, of?: Terminal, closed?: () => boolean) {
+async function block(run: AbsPath, seen: ReadonlySet<string>, timeoutS: number, of: Terminal, closed?: () => boolean) {
   const stop = new AbortController();
   const news = hc.waitChildren(timeoutS, of, stop.signal);
   for (;;) {

@@ -72,7 +72,7 @@ test("a child without the grant is refused when it spawns", async () => {
   core().fakeIn(dir, { m: "run", sh: '"$PSTACK_HC_BIN" spawn general "$PSTACK_HC_DIR/brief.md" > "$PSTACK_HC_DIR/spawn.out" 2>&1; echo "exit=$?" >> "$PSTACK_HC_DIR/spawn.out"' });
   const out = await spawnCommand(spawnFlags("general", [writeBrief(core().root)], { name: "nogrant" }), process.env);
   expect(out.code, out.text).toBe(0);
-  for (let i = 0; i < 10 && !readFileSync(join(dir, "spawn.out"), { flag: "a+" }).toString().includes("exit="); i++) await hc.waitChildren(10);
+  for (let i = 0; i < 10 && !readFileSync(join(dir, "spawn.out"), { flag: "a+" }).toString().includes("exit="); i++) await hc.waitChildren(10, core().parent);
   const said = readFileSync(join(dir, "spawn.out"), "utf8");
   expect(said).toContain("you may not start subagents");
   expect(said).toContain("exit=1");

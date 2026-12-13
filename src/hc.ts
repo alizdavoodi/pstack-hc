@@ -248,10 +248,11 @@ export const hc = {
     return isObj(r) && Array.isArray(r.terminals) ? r.terminals.map(parseHcTerminal) : bad("ls result");
   },
 
-  /** `of` is whose children: the caller by default, the main agent for the watcher. A `message` reason means look again.
-   *  Aborting `signal` ends the `hc wait` process, because two waits from one terminal can take each other's wake. */
-  async waitChildren(timeoutS: number, of?: Terminal, signal?: AbortSignal): Promise<"children" | "message" | "timeout" | "cancelled"> {
-    const args = ["wait", "--children", "any", ...(of ? [of] : []), "--timeout", String(Math.max(1, Math.round(timeoutS)))];
+  /** `of` is whose children: passed explicitly because `hc wait --children` does not always fall back to `HC_TERMINAL_ID`.
+   *  A `message` reason means look again. Aborting `signal` ends the `hc wait` process, because two waits from one terminal
+   *  can take each other's wake. */
+  async waitChildren(timeoutS: number, of: Terminal, signal?: AbortSignal): Promise<"children" | "message" | "timeout" | "cancelled"> {
+    const args = ["wait", "--children", "any", of, "--timeout", String(Math.max(1, Math.round(timeoutS)))];
     const r = await json(args, signal).catch((e: unknown) => { if (signal?.aborted) return null; throw e; });
     if (signal?.aborted) return "cancelled";
     const reason = isObj(r) ? r.reason : null;

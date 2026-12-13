@@ -74,7 +74,7 @@ async function spawnAs(m: Main, name: string, briefs = 1, turn?: FakeScript): Pr
 async function startWatcher(m: Main, suffix = ""): Promise<Terminal> {
   const env = process.env as Record<string, string>;
   return as(m.t, async () => hc.daemon({
-    name: `pstack-watch-${m.t}${suffix}`, labels: watchLabels(await m.term()),
+    name: `pstack-watch-${m.t}${suffix}`, parent: m.t, labels: watchLabels(await m.term()),
     env: { XDG_CONFIG_HOME: env.XDG_CONFIG_HOME!, XDG_STATE_HOME: env.XDG_STATE_HOME!, PSTACK_HC_TREE: env.PSTACK_HC_TREE!, PSTACK_HC_BIN: env.PSTACK_HC_BIN! },
     command: [env.PSTACK_HC_BIN!, "watch", m.t],
   }));
@@ -216,7 +216,7 @@ test("hc types its exit note into the main agent when a watcher exits by itself,
   const m = await startMain();
   const env = process.env as Record<string, string>;
   const lone = await as(m.t, async () => hc.daemon({
-    name: `pstack-watch-gone-${m.t}`, labels: watchLabels(await m.term()), env: {}, command: [env.PSTACK_HC_BIN!, "watch", "t999"],
+    name: `pstack-watch-gone-${m.t}`, parent: m.t, labels: watchLabels(await m.term()), env: {}, command: [env.PSTACK_HC_BIN!, "watch", "t999"],
   }));
   await until(() => new RegExp(`${lone} \\S+ exited`).test(core().log(m.t)), "hc's exit note in the main agent");
   expect(await records(m), "the finished record stays in hc ls --all").toEqual([lone]);

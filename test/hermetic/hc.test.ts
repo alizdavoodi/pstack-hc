@@ -67,9 +67,9 @@ test("a send the program eats is unstarted at the turn it was typed, and the nex
 test("waitChildren returns children when a child ends its turn, and timeout when nothing happens", async () => {
   const o = child(["codex", "--no-daemon"]);
   const r = await hc.launch(o);
-  expect(await hc.waitChildren(30)).toBe("children");
+  expect(await hc.waitChildren(30, core().parent)).toBe("children");
   expect((await hc.get(r.terminal))?.turn).toBeGreaterThan(r.turn);
-  expect(await hc.waitChildren(2), "a reported child does not wake the next wait").toBe("timeout");
+  expect(await hc.waitChildren(2, core().parent), "a reported child does not wake the next wait").toBe("timeout");
   await hc.end(r.terminal);
 }, 60_000);
 
@@ -77,7 +77,7 @@ test("an error status carries the program's own message", async () => {
   const o = child(["pi"]);
   core().fakeIn(o.dir, { m: "error", msg: "429 Too Many Requests: usage limit" });
   const r = await hc.launch(o);
-  expect(await hc.waitChildren(30)).toBe("children");
+  expect(await hc.waitChildren(30, core().parent)).toBe("children");
   expect((await hc.get(r.terminal))?.status).toEqual({ state: "error", msg: "429 Too Many Requests: usage limit", app: "pi", kind: null });
   await hc.end(r.terminal);
 }, 60_000);
