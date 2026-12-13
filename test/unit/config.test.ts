@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtemp, writeFile, mkdir } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { configPath, lifecycleFor, loadConfig, parseConfig } from "../../src/config.ts";
+import { configPath, lifecycleFor, loadConfig, locate, parseConfig } from "../../src/config.ts";
 import { parseRole, parseRolesFile } from "../../src/roles.ts";
 
 const rf = parseRolesFile(await Bun.file(`${import.meta.dir}/fixtures/core/roles.json`).json());
@@ -79,6 +79,29 @@ describe("lifecycle precedence", () => {
     expect(lifecycleFor(c, parseRole("general", rf), null)).toBe("remove");
     expect(lifecycleFor(dflt, parseRole("general", rf), null)).toBe("retain");
   });
+});
+
+test("packaged locations require compiled binary with sibling data; symlink and wrapper overrides work independently", async () => {
+  const prefix = await realpath(await mkdtemp(join(tmpdir(), "pstack-hc-locations-")));
+  const binDir = join(prefix, "bin");
+  const exe = join(binDir, "pstack-hc");
+  const alias = join(prefix, "brew-bin/pstack-hc");
+  const tree = join(prefix, "share/pstack-hc/pstack");
+  await mkdir(binDir, { recursive: true });
+  await writeFile(exe, "");
+  await mkdir(join(prefix, "brew-bin"), { recursive: true });
+  await symlink(exe, alias);
+  const compiled = { exe, compiled: true };
+  const viaSymlink = { exe: alias, compiled: true };
+  const source = { exe, compiled: false };
+  expect(locate({}, compiled).pstack).toBeNull();
+  await mkdir(tree, { recursive: true });
+  await writeFile(join(tree, "roles.json"), "{}");
+  expect(locate({}, compiled)).toMatchObject({ pstack: tree, bin: exe });
+  expect(locate({}, viaSymlink)).toMatchObject({ pstack: tree, bin: exe });
+  expect(locate({ PSTACK_HC_BIN: "/wrapper" }, compiled)).toMatchObject({ pstack: tree, bin: "/wrapper" });
+  expect(locate({ PSTACK_HC_TREE: "/data" }, compiled)).toMatchObject({ pstack: "/data/pstack", bin: exe });
+  expect(locate({}, source)).toMatchObject({ pstack: null, bin: null });
 });
 
 describe("config file location", () => {

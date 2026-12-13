@@ -45,6 +45,8 @@ A rule nothing fails on is a wish, so it says so here. Fix an unenforced rule at
 | --- | --- |
 | `flake.nix`, `flake.lock` | the package, `checks.unit`, the home-manager module output, and the upstream pin |
 | `nix/home-manager.nix` | `programs.pstack-hc`: one link per skill in each CLI's skill folder |
+| `install.sh`, `.github/workflows/release.yml`, `verify/install.sh` | install, publish and smoke-test standalone archives; keep the archive layout, sentinel and checksum names in sync |
+| `src/link.ts` | primary-folder skill linking, collision handling and stale link removal; folder names come from CLI profiles |
 | `generate.mjs` | the generator and gates G2 to G10; exports `manualGate` (G11) for the unit test |
 | `port/acks.json` | the hashed upstream sections (G3) |
 | `port/companions.json` | the skills bundled from sibling upstream plugins, such as `cursor-team-kit/skills/deslop` |
@@ -112,7 +114,7 @@ A contract line that starts with a tag is kept only when the tag holds, and the 
 
 - A test that needs hc uses the hermetic harness (`useCore()` in `test/hermetic/harness.ts`), which starts its own core with its own `HC_SESSION` and XDG dirs and stops it afterwards. Never point a test at the operator's hc core, and never stop, restart or update that core.
 - The harness keeps `pstack-hc` off PATH, so a fake child reaches it only through `$PSTACK_HC_BIN`, the way a real child does.
-- Nothing installs imperatively. `bun install` fetches the two dev dependencies only.
+- Test installers and skill linking only under a scratch HOME and prefix. `bun install` fetches dev dependencies only.
 
 ## Commands
 

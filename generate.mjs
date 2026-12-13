@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Builds the pstack-hc skill tree: `node generate.mjs <upstream source> <out> [port dir]`.
+// Builds the pstack-hc skill tree: `node generate.mjs <upstream source> <out> [port dir] [--embed PATH]`.
 // A pure function of its inputs: no git, no network. Upstream text changes only through a rule here or in port/.
 
 import { createHash } from "node:crypto";
@@ -323,11 +323,27 @@ export function manualGate(manual, commands, fields, contract = "") {
   return problems;
 }
 
-async function main([src, out, portDir = join(import.meta.dirname, "port")]) {
-  if (!src || !out) throw new Gate("usage: node generate.mjs <upstream source> <out> [port dir]");
-  // Links and rows embed the tree's own path, so it must be absolute.
-  out = resolve(out);
-  const { files, census } = await build(src, out, portDir);
+export function parseArgs(argv) {
+  const pos = [];
+  let embed = null;
+  for (let i = 0; i < argv.length; i++) {
+    if (argv[i] === "--embed") embed = argv[++i] ?? "";
+    else if (argv[i].startsWith("--embed=")) embed = argv[i].slice("--embed=".length);
+    else pos.push(argv[i]);
+  }
+  const [src, out, portDir = join(import.meta.dirname, "port")] = pos;
+  if (!src || !out || pos.length > 3 || embed === "") {
+    throw new Gate("usage: node generate.mjs <upstream source> <out> [port dir] [--embed PATH]");
+  }
+  if (embed !== null && !embed.startsWith("/")) {
+    throw new Gate(`--embed must be an absolute path: ${JSON.stringify(embed)}`);
+  }
+  return { src, out: resolve(out), portDir: resolve(portDir), embed: embed === null ? resolve(out) : embed.replace(/\/+$/, "") };
+}
+
+async function main(argv) {
+  const { src, out, portDir, embed } = parseArgs(argv);
+  const { files, census } = await build(src, embed, portDir);
   for (const [path, { bytes, exec }] of files) {
     mkdirSync(dirname(join(out, path)), { recursive: true });
     writeFileSync(join(out, path), bytes);

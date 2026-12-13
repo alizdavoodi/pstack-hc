@@ -1,4 +1,5 @@
-import { isAbsolute, join } from "node:path";
+import { existsSync, realpathSync } from "node:fs";
+import { dirname, isAbsolute, join } from "node:path";
 import { parseRole, parseSeat, roleKind } from "./roles.ts";
 import type { Budget, RoleName, RolesFile, Seat } from "./roles.ts";
 
@@ -18,18 +19,32 @@ export type Config = {
 export const TREE_ENV = "PSTACK_HC_TREE";
 
 /** Where the executable finds its data. `pstack` is null when run from source, where no tree was generated. */
-export type Locations = { pstack: AbsPath | null; rolesJson: AbsPath | null; port: AbsPath };
+export type Locations = { bin: AbsPath | null; pstack: AbsPath | null; rolesJson: AbsPath | null; port: AbsPath };
+
+/** The running program. `compiled` is true for a `bun build --compile` binary, whose modules live under `/$bunfs/`. */
+export type Self = { exe: string; compiled: boolean };
+export const SELF: Self = { exe: process.execPath, compiled: Bun.main.startsWith("/$bunfs/") };
 
 export function parseAbsPath(s: string): AbsPath {
   if (!isAbsolute(s)) throw new Error(`not an absolute path: ${s}`);
   return s as AbsPath;
 }
 
-export function locate(env: Env): Locations {
-  const tree = env[TREE_ENV];
-  if (!tree) return { pstack: null, rolesJson: null, port: parseAbsPath(join(import.meta.dir, "..", "port")) };
+/** `PSTACK_HC_TREE` and `PSTACK_HC_BIN` win independently so the Nix wrapper and tests behave unchanged. Otherwise a
+ *  compiled binary at `<prefix>/bin/pstack-hc` resolves its real path (so symlinks like Homebrew work) and adopts the
+ *  sibling `<prefix>/share/pstack-hc` when `pstack/roles.json` exists there. Source runs under `bun` never adopt one. */
+export function locate(env: Env, self: Self = SELF): Locations {
+  let exe: AbsPath | null = null;
+  if (self.compiled) {
+    try { exe = parseAbsPath(realpathSync(self.exe)); } catch { exe = null; }
+  }
+  const bin = env.PSTACK_HC_BIN ? parseAbsPath(env.PSTACK_HC_BIN) : exe;
+  const sibling = exe && join(dirname(exe), "..", "share", "pstack-hc");
+  const tree = env[TREE_ENV] || (sibling && existsSync(join(sibling, "pstack", "roles.json")) ? sibling : null);
+  if (!tree) return { bin, pstack: null, rolesJson: null, port: parseAbsPath(join(import.meta.dir, "..", "port")) };
   const root = parseAbsPath(tree);
   return {
+    bin,
     pstack: parseAbsPath(join(root, "pstack")),
     rolesJson: parseAbsPath(join(root, "pstack", "roles.json")),
     port: parseAbsPath(join(root, "port")),

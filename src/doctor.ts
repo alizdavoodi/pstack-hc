@@ -1,8 +1,9 @@
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { PROFILES, offeredFrom, type LaunchOptions } from "./cli/index.ts";
+import { onPath, PROFILES, offeredFrom, type LaunchOptions } from "./cli/index.ts";
 import { configPath, loadConfig, locate, type AbsPath, type Config, type Env, type Outcome } from "./config.ts";
 import { hc, NotInHc, type HcTerminal } from "./hc.ts";
+import { TREE_MARK } from "./link.ts";
 import { BUDGET_LEVEL, nearest, parseRole, parseRolesFile, parseSeat, PORT_ROLES, resolve, roleKind, type CliName, type Level, type Offered, type ParentSeat, type RoleName, type RolesFile, type Seat } from "./roles.ts";
 import { cliOf } from "./where.ts";
 
@@ -52,13 +53,6 @@ export function draftConfig(usable: (s: Seat) => boolean): string {
 
 const seatText = (s: Seat) => (s.kind === "inherit" ? "inherit-parent" : `${s.cli}:${s.model}${s.effort ? ` ${s.effort}` : ""}`);
 
-function found(env: Env): Map<CliName, string> {
-  return new Map(CLIS.flatMap((c) => {
-    const at = Bun.which(PROFILES[c].binary, { PATH: env.PATH ?? "" });
-    return at ? [[c, at] as const] : [];
-  }));
-}
-
 /** A CLI whose listing fails counts as one that cannot be verified, with the reason kept for doctor. */
 async function catalogs(clis: Iterable<CliName>): Promise<Map<CliName, Catalog | Error>> {
   const out = new Map<CliName, Catalog | Error>();
@@ -71,7 +65,7 @@ export async function setup(env: Env): Promise<Outcome> {
   const path = configPath(env);
   const refuse = { text: `pstack-hc setup: ${path} exists and was not changed. Edit it, then run pstack-hc doctor.`, code: 1 } as const;
   if (existsSync(path)) return refuse;
-  const clis = found(env);
+  const clis = onPath(env);
   const cats = await catalogs(clis.keys());
   const text = draftConfig((s) => {
     if (s.kind === "inherit") return true;
@@ -155,7 +149,7 @@ function collisionLines(tree: string): Line[] {
       if (!names.has(n)) return false;
       const p = join(folder, n);
       // Any pstack-hc build counts as ours, so an older generation still linked by home-manager is not a collision.
-      return !(lstatSync(p).isSymbolicLink() && existsSync(p) && realpathSync(p).includes("/share/pstack-hc/pstack/skills/"));
+      return !(lstatSync(p).isSymbolicLink() && existsSync(p) && realpathSync(p).includes(TREE_MARK));
     }).sort();
     if (theirs.length === 0) return [{ level: "ok", text: `skills ${folder}: no name collides with pstack` }];
     return [{ level: "warn", text: `skills ${folder}: ${theirs.length} names are not pstack-hc's and shadow pstack's: ${theirs.join(", ")}` }];
@@ -183,7 +177,7 @@ function roleTable(rf: RolesFile, cfg: Config, parent: ParentSeat, offered: Offe
 /** Validates seats, hc reachability, conflicting installs and skill-name collisions; prints the resolved role table. Changes nothing. */
 export async function doctor(env: Env): Promise<Outcome> {
   const self = await hc.self().catch((e: Error) => e);
-  const clis = found(env);
+  const clis = onPath(env);
   const lines: Line[] = [hcLine(self)];
   for (const c of CLIS) {
     const at = clis.get(c);
@@ -192,7 +186,7 @@ export async function doctor(env: Env): Promise<Outcome> {
   const loc = locate(env);
   let table: string[] = [];
   if (!loc.pstack || !loc.rolesJson) {
-    lines.push({ level: "FAIL", text: "tree: no generated pstack tree (PSTACK_HC_TREE unset); seats, roles and collisions need the packaged pstack-hc" });
+    lines.push({ level: "FAIL", text: "tree: no generated pstack tree (PSTACK_HC_TREE unset and no share/pstack-hc beside this executable); seats, roles and collisions need the packaged pstack-hc" });
   } else {
     const rf = parseRolesFile(JSON.parse(readFileSync(loc.rolesJson, "utf8")));
     try {
