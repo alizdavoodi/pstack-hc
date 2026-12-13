@@ -2,13 +2,20 @@
 
 # pstack-hc
 
-Run upstream [pstack](https://github.com/cursor/plugins/tree/main/pstack) skills outside Cursor, with every subagent running in its own `hc` terminal.
+Run upstream [pstack](https://github.com/cursor/plugins/tree/main/pstack) skills outside Cursor: spawn any coding CLI as a subagent (each model in its default agent) and follow every child in its own `hc` terminal.
 
-[Overview](#overview) | [Requirements](#requirements) | [Install](#install) | [First run](#first-run) | [Configuration](#configuration) | [Commands](#commands) | [State and worktrees](#state-and-worktrees) | [Sync upstream](#sync-upstream) | [Status](#status)
+[Why pstack-hc](#why-pstack-hc) | [Overview](#overview) | [Requirements](#requirements) | [Install](#install) | [First run](#first-run) | [Configuration](#configuration) | [Commands](#commands) | [State and worktrees](#state-and-worktrees) | [Sync upstream](#sync-upstream) | [Status](#status)
 
 </div>
 
 `pstack-hc` is built on upstream [pstack](https://github.com/cursor/plugins/tree/main/pstack), a collection of coding skills and multi-agent playbooks created by Lauren Tan (`poteto`) in [cursor/plugins](https://github.com/cursor/plugins). Inside Cursor, those playbooks spawn subagents through Cursor's built-in tools. `pstack-hc` does not fork or hand-edit the skill text. Instead, it compiles a pinned revision of upstream `pstack` (plus companion skills bundled from sibling plugins in `cursor/plugins`, such as `deslop` from [cursor-team-kit](https://github.com/cursor/plugins/tree/main/cursor-team-kit)) into a skill tree that works across six coding CLIs. Every spawning step runs `pstack-hc spawn` and collects results with `pstack-hc collect`, while one TOML file chooses which CLI, model, and reasoning effort each role uses.
+
+## Why pstack-hc
+
+Most coding CLIs only spawn subagents inside their own harness and hide child runs behind opaque tool calls. `pstack-hc` lifts both limits:
+
+- **Any coding CLI as a subagent, with each model in its default agent.** Each role in [Configuration](#configuration) maps to any of the six [supported CLIs](#supported-clis) (`claude`, `codex`, `pi`, `omp`, `opencode`, `agy`), regardless of which CLI you run as your main agent. You can pair every model with the coding agent built for it (for example, Claude models in `claude`, OpenAI models in `codex`, or Gemini models in `agy`), and mix CLIs side by side inside multi-model panels.
+- **Follow every subagent directly in `hc`.** Because each subagent runs in its own live `hc` terminal, you can watch its progress in real time through `hc` or the optional Herdr app, inspect its output, or step in at any point. With `on_done = "retain"` (the default, overridable per role in `[on_done_by_role]`), child terminals stay open after collection so you can review the full session or send follow-up prompts (see [Managing running children](#managing-running-children)).
 
 ## Overview
 
