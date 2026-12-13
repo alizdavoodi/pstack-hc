@@ -107,7 +107,7 @@ function lineage(): readonly number[] {
 export const LAUNCH_WAIT_S = 7;
 
 /** POSIX shell quoting for the `sh -c` line hc builds from a template's `command`. */
-function shq(a: string): string {
+export function shq(a: string): string {
   return /^[A-Za-z0-9_.\/=:@%+,-]+$/.test(a) ? a : `'${a.replaceAll("'", `'\\''`)}'`;
 }
 

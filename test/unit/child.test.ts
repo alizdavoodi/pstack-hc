@@ -121,6 +121,7 @@ test("the brief fills every placeholder and ends with the task verbatim", () => 
   expect(b).toContain("You are a subagent of t1s3, at depth 1 of 3. pstack is at /nix/pstack.");
   expect(b).toContain("write your full answer to /s/run/general-1-t1s3/report.md, then run `/nix/out/bin/pstack-hc done`");
   expect(b.endsWith("## Task\nDo the thing.\n")).toBe(true);
+  expect(brief({}, { bin: "/App Support/bin/pstack-hc" as AbsPath })).toContain("run `'/App Support/bin/pstack-hc' done`");
 });
 
 test("each contract tag keeps its line only when it holds", () => {

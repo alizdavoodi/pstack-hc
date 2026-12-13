@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { locate, parseAbsPath } from "./config.ts";
 import type { ChildFiles, ChildName, Grants, Launch } from "./child.ts";
 import type { AbsPath, Config, Env, Outcome } from "./config.ts";
-import { hc, hcSocket, HcError, LAUNCH_WAIT_S, parseTerminal, sessionKey, templateDir } from "./hc.ts";
+import { hc, hcSocket, HcError, LAUNCH_WAIT_S, parseTerminal, sessionKey, shq, templateDir } from "./hc.ts";
 import type { HcTerminal, Terminal } from "./hc.ts";
 import { collectRound, HAND, newsKey, NUDGE, nextAction, observe } from "./observe.ts";
 import type { ChildState, Hand } from "./observe.ts";
@@ -374,7 +374,7 @@ export type Handoff = { ping: boolean; next: string };
 /** What the caller does after `spawn` or `collect` left children pending, as one `next:` line. */
 export async function handoff(after: "spawn" | "collect", self: HcTerminal, bin: AbsPath, env: Env): Promise<Handoff> {
   if (!(await ensureWatcher(self, bin, env)))
-    return { ping: false, next: `next: run \`${bin} wait\` and repeat until it prints no \`pending:\` line. Do not end your turn before that.` };
+    return { ping: false, next: `next: run \`${shq(bin)} wait\` and repeat until it prints no \`pending:\` line. Do not end your turn before that.` };
   return {
     ping: true,
     next: after === "spawn"

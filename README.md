@@ -40,7 +40,7 @@ When your main agent runs a pstack skill inside an `hc` terminal, `pstack-hc` ma
 | `opencode` | opencode | `@poteto-mode` | `~/.agents/skills` | `~/.config/opencode/skills` |
 | `agy` | Antigravity CLI | `/poteto-mode` | `~/.gemini/config/skills` | `~/.gemini/antigravity-cli/skills`, `~/.gemini/skills` |
 
-When you link skills manually or through Home Manager, link them into the **Primary skill folder** for each CLI you use. `pstack-hc doctor` inspects both the primary and extra folders for name collisions.
+`pstack-hc link` and the Home Manager module both use the primary skill folders. `pstack-hc doctor` inspects both the primary and extra folders for name collisions.
 
 ## Requirements
 
@@ -49,59 +49,32 @@ You need these tools on Linux or macOS before installing `pstack-hc`:
 - **`hc` ([herdr-core](https://github.com/herdrdev/herdr-core)) on `PATH`.** Install it with `curl -fsSL https://releases.herdr.dev/core/install.sh | sh` or from the [herdr-core repository](https://github.com/herdrdev/herdr-core). Start your main agent inside an `hc` terminal so `HC_TERMINAL_ID` is set. `pstack-hc` refuses to spawn outside `hc` because every child is an `hc` child of the calling terminal. The [Herdr desktop app](https://github.com/herdrdev/herdr-app) is optional and runs on the same core.
 - **At least one supported CLI on `PATH`.** Install `claude`, `codex`, `pi`, `omp`, `opencode`, or `agy`.
 - **`git`.** Required for `--environment cloud` worktrees.
-- **Either Bun (no Nix required) or Nix with flakes.** Use [Bun](https://bun.sh) if you do not use Nix or NixOS. Use Nix with flakes (and optionally Home Manager) if you want declarative builds and automatic skill symlinks.
+- The standalone release needs **neither Bun nor Nix**. For a declarative install, use Nix with flakes and optionally Home Manager.
 
 ## Install
 
 Choose the install method that matches your environment.
 
-### Without Nix (from source with Bun)
-
-If you do not use NixOS or the Nix package manager, build the skill tree and wrapper directly with `bun` and `git`:
+### Without Nix
 
 ```sh
-# 1. Clone pstack-hc
-git clone https://github.com/alizdavoodi/pstack-hc.git
-cd pstack-hc
-
-# 2. Fetch the pinned upstream cursor/plugins commit from flake.lock
-REV=$(bun -e 'console.log(JSON.parse(await Bun.file("flake.lock").text()).nodes.upstream.locked.rev)')
-UPSTREAM=$(mktemp -d)
-git init -q "$UPSTREAM"
-git -C "$UPSTREAM" remote add origin https://github.com/cursor/plugins.git
-git -C "$UPSTREAM" fetch --depth 1 -q origin "$REV"
-git -C "$UPSTREAM" checkout -q FETCH_HEAD
-
-# 3. Install sources and generate the skill tree under ~/.local/share/pstack-hc
-SHARE="$HOME/.local/share/pstack-hc"
-BIN="$HOME/.local/bin/pstack-hc"
-mkdir -p "$SHARE" "$(dirname "$BIN")"
-rm -rf "$SHARE/src" "$SHARE/port" "$SHARE/pstack"
-cp -r src port "$SHARE/"
-bun generate.mjs "$UPSTREAM" "$SHARE/pstack"
-rm -rf "$UPSTREAM"
-
-# 4. Create the wrapper binary (sets PSTACK_HC_TREE and PSTACK_HC_BIN)
-BUN_BIN=$(command -v bun)
-printf '#!/bin/sh\nexport PSTACK_HC_TREE="%s"\nexport PSTACK_HC_BIN="%s"\nexec "%s" "%s/src/main.ts" "$@"\n' \
-  "$SHARE" "$BIN" "$BUN_BIN" "$SHARE" > "$BIN"
-chmod +x "$BIN"
+curl -fsSL https://raw.githubusercontent.com/alizdavoodi/pstack-hc/main/install.sh | sh
 ```
 
-Add `~/.local/bin` to your `PATH` if it is not already there, then verify with `pstack-hc --help`.
+This downloads the prebuilt binary and skill tree for macOS or glibc Linux (`arm64` or `x64`), verifies the release `SHA256SUMS`, installs under `~/.local`, and runs `pstack-hc link` for supported CLIs on `PATH` without overwriting existing skills. If `~/.local/bin` is not on your `PATH`, the script prints the export line to add.
 
-Next, symlink the generated skills into the primary skill folder for each CLI you use (see [Supported CLIs](#supported-clis)). For example, for Claude Code and `pi`:
+Set `PSTACK_HC_PREFIX` to install elsewhere (`curl ... | PSTACK_HC_PREFIX="$HOME/tools" sh`), `PSTACK_HC_VERSION` to pin a release tag, or `PSTACK_HC_NO_LINK=1` to skip skill linking.
+
+Rerun the command to upgrade. Older generations under `~/.local/lib/pstack-hc` stay in place so already-running children keep working. If you previously installed manually from source at `~/.local/bin/pstack-hc` or `~/.local/share/pstack-hc`, move those aside before your first run.
+
+To uninstall:
 
 ```sh
-mkdir -p ~/.claude/skills ~/.agents/skills
-ln -s "$(pstack-hc where pstack)"/skills/* ~/.claude/skills/
-ln -s "$(pstack-hc where pstack)"/skills/* ~/.agents/skills/
+pstack-hc link --remove
+rm -rf ~/.local/bin/pstack-hc ~/.local/share/pstack-hc ~/.local/lib/pstack-hc
 ```
 
-> [!NOTE]
-> Keep the installed tree at a path containing `/share/pstack-hc/pstack/skills/` (such as `~/.local/share/pstack-hc`), so `pstack-hc doctor` recognizes those symlinks as owned by `pstack-hc` instead of reporting shadowing warnings. `doctor` checks only for collisions and does not fail if zero skills are linked.
-
-To upgrade a source install, run `git pull` and repeat steps 2 through 4. To uninstall, remove `~/.local/bin/pstack-hc`, `~/.local/share/pstack-hc`, and the symlinks pointing into `~/.local/share/pstack-hc/pstack/skills/`.
+Substitute your prefix if you set `PSTACK_HC_PREFIX`. Uninstall leaves `~/.config/pstack-hc` and run history in place.
 
 ### With Nix and Home Manager
 
@@ -173,7 +146,7 @@ Install into your Nix profile:
 nix profile install github:alizdavoodi/pstack-hc
 ```
 
-To upgrade or remove a Nix profile install later, run `nix profile upgrade pstack-hc` or `nix profile remove pstack-hc`.
+After `nix profile upgrade pstack-hc`, rerun `pstack-hc link`. Before `nix profile remove pstack-hc`, run `pstack-hc link --remove`.
 
 Or build from a local clone:
 
@@ -186,14 +159,13 @@ nix build
 
 The Nix wrapper sets `PSTACK_HC_TREE` and `PSTACK_HC_BIN` to the built store path. Always run the wrapped `bin/pstack-hc` binary rather than calling `bun src/main.ts` directly, because `spawn`, `collect`, `wait`, and `doctor` require the generated skill tree.
 
-Without Home Manager, symlink the generated skills into your CLI's primary skill folder (see [Supported CLIs](#supported-clis)):
+Without Home Manager, link skills for the CLIs on PATH:
 
 ```sh
-mkdir -p ~/.claude/skills
-ln -s "$(pstack-hc where pstack)"/skills/* ~/.claude/skills/
+pstack-hc link
 ```
 
-`pstack-hc doctor` checks for name collisions, not missing symlinks, so verify that `ls ~/.claude/skills` (or your CLI's primary folder) lists the linked skills.
+Use `./result/bin/pstack-hc link` after a local build. To choose a CLI or omit skill names, see `pstack-hc link --help`.
 
 ### Remove conflicting pstack installs
 
@@ -325,6 +297,7 @@ Run `pstack-hc` (or `pstack-hc --help`) for a command summary, and `pstack-hc <c
 
 | Command | Caller | Purpose |
 | --- | --- | --- |
+| `pstack-hc link` | Operator | Link skills for detected CLIs, or remove package links with `--remove`. |
 | `pstack-hc setup` | Operator | Write `~/.config/pstack-hc/config.toml` from detected CLIs and models when absent. |
 | `pstack-hc doctor` | Operator | Validate `hc`, seats, conflicts, and skill collisions, then print the resolved role table. |
 | `pstack-hc spawn <role> <brief.md>...` | Parent | Start children (`seats x brief files`). |

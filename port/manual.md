@@ -1,6 +1,6 @@
 # pstack-hc
 
-`pstack-hc` starts pstack subagents as `hc` terminals, collects their answers, and cleans up after them. It runs only inside an hc terminal. A pstack skill that spawns subagents starts with the block below, filled per skill with its roles and fields and with the watcher's message and the approval policy.
+`pstack-hc` starts pstack subagents as `hc` terminals, collects their answers, and cleans up after them. Subagent commands run inside an hc terminal; operator commands also work in your shell. A pstack skill that spawns subagents starts with the block below, filled per skill with its roles and fields and with the watcher's message and the approval policy.
 
 <!-- spawn-block:start -->
 **Subagents here go through `pstack-hc` and `hc`, never a built-in tool.** This overrides every `Task`, `model` and
@@ -150,6 +150,10 @@ Your brief's contract tells you where to work and where your report goes. To fin
 - `where invoke NAME`: how the user types skill `NAME` in this CLI.
 
 ## Operator
+
+`pstack-hc link` links each packaged skill into the primary skills folder of every supported CLI on PATH. Use `--cli NAME` to select one CLI instead, even before installing it. CLIs that share a folder share its links. Existing files, directories and unrelated symlinks are reported and left alone. Rerunning updates links to the current package and removes links to retired skills. `--exclude tdd,deslop` omits those names, removing their package links if present. Pass your exclusions again when relinking.
+
+For uninstall, `pstack-hc link --remove` clears package links from every supported primary folder, including those for CLIs no longer on PATH. Add `--cli NAME` to limit removal to its folder. Home Manager users should manage their links declaratively instead.
 
 `pstack-hc setup` writes the config file when none exists. `pstack-hc doctor` checks the config, hc and installed skills, fails a seat that `spawn` would refuse under the config, and prints the resolved role table.
 

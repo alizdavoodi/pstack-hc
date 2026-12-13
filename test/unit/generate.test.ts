@@ -44,7 +44,7 @@ const UPSTREAM: Record<string, string> = {
 
 type Plant = { file: string; edit: (s: string) => string } | { port: string; edit: (s: string) => string };
 
-function run(plant?: Plant) {
+function run(plant?: Plant, embed?: string) {
   const dir = mkdtempSync(join(tmpdir(), "pstack-hc-gen-"));
   for (const [path, body] of Object.entries(UPSTREAM)) {
     mkdirSync(dirname(join(dir, "up", path)), { recursive: true });
@@ -67,7 +67,7 @@ function run(plant?: Plant) {
     writeFileSync(path, plant.edit(existsSync(path) ? readFileSync(path, "utf8") : ""));
   }
   const out = join(dir, "out");
-  const p = Bun.spawnSync(["node", join(ROOT, "generate.mjs"), join(dir, "up"), out, join(dir, "port")]);
+  const p = Bun.spawnSync(["node", join(ROOT, "generate.mjs"), join(dir, "up"), out, join(dir, "port"), ...(embed ? ["--embed", embed] : [])]);
   return { code: p.exitCode, stdout: p.stdout.toString(), out };
 }
 
@@ -100,6 +100,18 @@ describe("generate.mjs", () => {
     expect(roles.roles.map((r: { name: string; kind: string }) => `${r.name}=${r.kind}`)).toEqual([
       "how explorer=single", "arena runners=panel", "arena cross-judge pool=pool", "interrogate reviewers=panel",
     ]);
+  });
+
+  test("release staging embeds the requested prefix in both links and prose, and rejects relative prefixes", () => {
+    const embed = "/__PSTACK_HC_TREE__/pstack";
+    const r = run(undefined, embed);
+    expect(r.code, r.stdout).toBe(0);
+    expect(readFileSync(join(r.out, "skills/how/SKILL.md"), "utf8")).toContain(`](${embed}/skills/arena/SKILL.md)`);
+    expect(readFileSync(join(r.out, "agents/poteto-agent.md"), "utf8")).toContain(embed + "/skills/poteto-mode/SKILL.md");
+    expect(readFileSync(join(r.out, "skills/how/SKILL.md"), "utf8")).not.toContain(r.out);
+    const bad = run(undefined, "relative/path");
+    expect(bad.code).toBe(1);
+    expect(bad.stdout).toContain("--embed must be an absolute path");
   });
 
   // The third cell names the fault where one gate has several plants in one file, so each test has its own name.

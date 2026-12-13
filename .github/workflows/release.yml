@@ -1,0 +1,111 @@
+name: Release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: read
+
+env:
+  BUN_VERSION: '1.4.5'
+
+jobs:
+  tree:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - id: pin
+        run: echo "rev=$(jq -er '.nodes.upstream.locked.rev' flake.lock)" >> "$GITHUB_OUTPUT"
+      - name: Fetch pinned upstream cursor/plugins
+        run: |
+          mkdir -p "$RUNNER_TEMP/upstream"
+          curl -fsSL "https://codeload.github.com/cursor/plugins/tar.gz/${{ steps.pin.outputs.rev }}" \
+            | tar -xz -C "$RUNNER_TEMP/upstream" --strip-components=1
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: bun install --frozen-lockfile
+      - run: bun x tsc --noEmit
+      - name: Run unit tier against pinned upstream
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q ripgrep
+          mkdir -p "$RUNNER_TEMP/home"
+          HOME="$RUNNER_TEMP/home" XDG_CONFIG_HOME="$RUNNER_TEMP/home/.config" \
+            PSTACK_HC_UPSTREAM="$RUNNER_TEMP/upstream" bun test test/unit
+      - name: Build relocatable skill tree once
+        run: |
+          share="$RUNNER_TEMP/tree/share/pstack-hc"
+          mkdir -p "$share"
+          node generate.mjs "$RUNNER_TEMP/upstream" "$share/pstack" --embed /__PSTACK_HC_TREE__/pstack
+          cp -R port "$share/"
+          # Pack as a tarball so upload-artifact preserves executable script modes.
+          tar -czf "$RUNNER_TEMP/tree.tar.gz" -C "$RUNNER_TEMP/tree" share
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tree
+          path: ${{ runner.temp }}/tree.tar.gz
+          if-no-files-found: error
+
+  package:
+    needs: tree
+    strategy:
+      matrix:
+        include:
+          - { os: darwin, arch: arm64, target: bun-darwin-arm64, runner: macos-latest }
+          - { os: darwin, arch: x64, target: bun-darwin-x64-baseline, runner: macos-latest }
+          - { os: linux, arch: x64, target: bun-linux-x64-baseline, runner: ubuntu-latest }
+          - { os: linux, arch: arm64, target: bun-linux-arm64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
+    env:
+      OS: ${{ matrix.os }}
+      ARCH: ${{ matrix.arch }}
+      BUN_TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: tree
+          path: ${{ runner.temp }}
+      - name: Compile and pack release archive
+        run: |
+          mkdir -p stage/bin
+          tar -xzf "$RUNNER_TEMP/tree.tar.gz" -C stage
+          bun build --compile --target="$BUN_TARGET" src/main.ts --outfile stage/bin/pstack-hc
+          if [ "$OS" = darwin ]; then
+            codesign --force --sign - stage/bin/pstack-hc
+            codesign --verify stage/bin/pstack-hc
+          fi
+          tar -czf "pstack-hc-$GITHUB_REF_NAME-$OS-$ARCH.tar.gz" -C stage bin share
+      - name: Smoke-test native archive without Bun on PATH
+        run: |
+          case "$(uname -m):$ARCH" in
+            arm64:arm64|aarch64:arm64|x86_64:x64)
+              bash verify/install.sh "pstack-hc-$GITHUB_REF_NAME-$OS-$ARCH.tar.gz"
+              ;;
+          esac
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package-${{ matrix.os }}-${{ matrix.arch }}
+          path: '*.tar.gz'
+          if-no-files-found: error
+
+  publish:
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: package-*
+          merge-multiple: true
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha256sum pstack-hc-*.tar.gz > SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes SHA256SUMS pstack-hc-*.tar.gz

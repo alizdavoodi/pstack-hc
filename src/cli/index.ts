@@ -1,4 +1,4 @@
-import type { AbsPath, Config } from "../config.ts";
+import type { AbsPath, Config, Env } from "../config.ts";
 import type { CliName, Level, Offered, ResolvedSeat } from "../roles.ts";
 import { agy } from "./agy.ts";
 import { claude } from "./claude.ts";
@@ -41,6 +41,14 @@ export interface CliProfile {
 }
 
 export const PROFILES = { claude, codex, pi, omp, opencode, agy } as const;
+
+/** Every supported CLI currently resolvable on `env.PATH`, mapped to its executable path. */
+export function onPath(env: Env): Map<CliName, string> {
+  return new Map((Object.keys(PROFILES) as CliName[]).flatMap((c) => {
+    const at = Bun.which(PROFILES[c].binary, { PATH: env.PATH ?? "" });
+    return at ? [[c, at] as const] : [];
+  }));
+}
 
 /** One `Offered` for resolve() from catalogs already read: a listed model gives its levels, and every other CLI or model
  *  gives null so the profile's ladder applies. Doctor and spawn both build theirs here, so they cannot disagree. */

@@ -6,7 +6,7 @@ import { PROFILES, offeredFrom } from "./cli/index.ts";
 import type { CliProfile, LaunchOptions } from "./cli/index.ts";
 import { lifecycleFor, loadConfig, locate, parseAbsPath } from "./config.ts";
 import type { AbsPath, Config, Env, Lifecycle, Outcome } from "./config.ts";
-import { hc, hcSocket, LAUNCH_WAIT_S, sessionKey, templateDir } from "./hc.ts";
+import { hc, hcSocket, LAUNCH_WAIT_S, sessionKey, shq, templateDir } from "./hc.ts";
 import type { HcTerminal, Terminal } from "./hc.ts";
 import { blockedEpisode, lastLine, observe, permissionAsk, VERDICTS } from "./observe.ts";
 import type { ChildState, Verdict } from "./observe.ts";
@@ -317,7 +317,7 @@ export function composeBrief(contract: string, l: Launch, pstack: AbsPath, task:
   };
   const values: Record<string, string> = {
     child: l.name, role: l.role, seat: seatText(l.seat), parent: l.parent, depth: String(l.depth), max_depth: String(MAX_DEPTH),
-    pstack, bin: l.bin, persona: prompt ?? "", cwd: l.cwd, branch: l.isolate?.branch ?? "", repo: l.isolate?.repo ?? "", report: reportPath(l.dir), approvals,
+    pstack, bin: shq(l.bin), persona: prompt ?? "", cwd: l.cwd, branch: l.isolate?.branch ?? "", repo: l.isolate?.repo ?? "", report: reportPath(l.dir), approvals,
   };
   const lines = contract.split("\n").flatMap((line) => {
     const m = /^\[([a-z-]+)\] /.exec(line);
@@ -520,9 +520,9 @@ export async function done(flags: DoneFlags, env: Env): Promise<Outcome> {
 /** The tree, roles.json, the contract and the config. Shared with wait. Missing tree is an install fault, not a refusal. */
 export async function loadPort(env: Env): Promise<{ pstack: AbsPath; bin: AbsPath; rf: RolesFile; contract: string; approvals: string; cfg: Config }> {
   const loc = locate(env);
-  if (!loc.pstack || !loc.rolesJson) throw new Error("no generated pstack tree: PSTACK_HC_TREE is unset (the Nix wrapper sets it)");
-  if (!env.PSTACK_HC_BIN) throw new Error("PSTACK_HC_BIN is unset (the Nix wrapper sets it)");
-  const bin = parseAbsPath(env.PSTACK_HC_BIN);
+  if (!loc.pstack || !loc.rolesJson) throw new Error("no generated pstack tree; run the packaged pstack-hc or set PSTACK_HC_TREE");
+  if (!loc.bin) throw new Error("no pstack-hc executable; set PSTACK_HC_BIN when running from source");
+  const bin = parseAbsPath(loc.bin);
   const rf = parseRolesFile(JSON.parse(await readFile(loc.rolesJson, "utf8")));
   const contract = await readFile(join(loc.port, "contract.md"), "utf8");
   const approvals = (await readFile(join(loc.port, "approvals.md"), "utf8")).trim();

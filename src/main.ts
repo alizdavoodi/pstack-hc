@@ -2,6 +2,9 @@
 import { join } from "node:path";
 import { spawnCommand, done } from "./child.ts";
 import { locate, parseAbsPath, type Env, type Lifecycle, type Outcome } from "./config.ts";
+import { PROFILES } from "./cli/index.ts";
+import { linkSkills } from "./link.ts";
+import type { CliName } from "./roles.ts";
 import { doctor, setup } from "./doctor.ts";
 import { VERDICTS, type Verdict } from "./observe.ts";
 import { LEVELS, type EffortFlag, type Level } from "./roles.ts";
@@ -117,6 +120,24 @@ export const COMMANDS: Readonly<Record<string, Command>> = {
         : null;
       if (!fact) throw new Usage(`where: expected ${COMMANDS.where!.args}`);
       return where(fact, env);
+    },
+  },
+  link: {
+    who: "operator",
+    args: "",
+    pos: [0, 0],
+    help: "Link packaged skills into the primary folder of each CLI on PATH.",
+    flags: {
+      "--cli": { kind: Object.keys(PROFILES), help: "select one CLI even if it is not on PATH" },
+      "--exclude": { kind: "string", arg: "NAME,…", help: "omit these comma-separated skill names" },
+      "--remove": { kind: "bool", help: "remove only pstack-hc skill links (all CLI folders unless selected)" },
+    },
+    async run(a, env) {
+      if (has(a, "--remove") && has(a, "--exclude")) throw new Usage("link: --remove and --exclude exclude each other");
+      const raw = str(a, "--exclude");
+      const excluded = raw === null ? new Set<string>() : new Set(raw.split(",").map((s) => s.trim()).filter(Boolean));
+      if (raw !== null && excluded.size === 0) throw new Usage("link: --exclude needs at least one skill name");
+      return linkSkills(env, str(a, "--cli") as CliName | null, excluded, has(a, "--remove"));
     },
   },
   setup: {
