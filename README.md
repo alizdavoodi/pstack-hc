@@ -4,7 +4,7 @@
 
 Run upstream [pstack](https://github.com/cursor/plugins/tree/main/pstack) skills outside Cursor: spawn any coding CLI as a subagent (each model in its default agent) and follow every child in its own `hc` terminal.
 
-[Why pstack-hc](#why-pstack-hc) | [Overview](#overview) | [Requirements](#requirements) | [Install](#install) | [First run](#first-run) | [Configuration](#configuration) | [Commands](#commands) | [State and worktrees](#state-and-worktrees) | [Sync upstream](#sync-upstream) | [Status](#status)
+[Why pstack-hc](#why-pstack-hc) | [Overview](#overview) | [Requirements](#requirements) | [Install](#install) | [First run](#first-run) | [Configuration](#configuration) | [Commands](#commands) | [State and worktrees](#state-and-worktrees) | [Sync upstream](#sync-upstream) | [Status](#status) | [License](#license)
 
 </div>
 
@@ -375,3 +375,7 @@ What has not been verified end-to-end with live providers:
 ## Maintainers
 
 See `AGENTS.md` for architecture boundaries, generator checks, placeholder rules, and test commands (`bun test test/unit`, `bun test`, `nix flake check`, `nix build -L`).
+
+## License
+
+MIT, see `LICENSE`. The upstream pstack skills and the bundled `deslop` skill come from [cursor/plugins](https://github.com/cursor/plugins) under their own MIT licenses, reproduced in `NOTICE`.
