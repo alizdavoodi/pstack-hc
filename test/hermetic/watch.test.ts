@@ -2,7 +2,6 @@ import { afterEach, beforeAll, expect, test } from "bun:test";
 import { closeSync, constants, existsSync, mkdirSync, openSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { childDir, parseChildName, runDir, spawnCommand } from "../../src/child.ts";
-import type { AbsPath } from "../../src/config.ts";
 import { hc, parseTerminal } from "../../src/hc.ts";
 import type { AbsPath } from "../../src/config.ts";
 import type { HcTerminal, Terminal } from "../../src/hc.ts";

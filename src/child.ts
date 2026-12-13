@@ -84,7 +84,7 @@ export class Refused extends Error {}
 // State-dir layout. These are the only functions that name a file in a run dir or a child dir.
 //
 // Every sandboxed profile grants a child write access to its own state dir, so nothing the parent acts on may live there.
-// What the parent trusts (the launch record, the readonly snapshot and its scratch index) lives in `<run>/.parent/<child>/`,
+// What the parent trusts (the launch record, the replaced record, the readonly snapshot and its scratch index) lives in `<run>/.parent/<child>/`,
 // which no profile grants: a child that could rewrite its launch record could steer the parent's git into a repo it chose.
 
 /** `${XDG_STATE_HOME:-~/.local/state}/pstack-hc/runs/<sessionKey>/`, or the caller's own `sub/` when it is a child. */
@@ -102,6 +102,7 @@ const briefPath = (dir: AbsPath): AbsPath => join(dir, "brief.md") as AbsPath;
 
 const parentDir = (dir: AbsPath) => join(dirname(dir), ".parent", basename(dir));
 export const launchPath = (dir: AbsPath) => join(parentDir(dir), "launch.json");
+const replacedPath = (dir: AbsPath) => join(parentDir(dir), "replaced.json");
 
 /** A launch with no record this long after its clock was last reset is dead: one preparation step plus spawn's wait on hc. */
 const IN_FLIGHT_MS = (LAUNCH_WAIT_S + 30) * 1000;
@@ -184,8 +185,25 @@ function parseStarted(v: Record<string, unknown> | null): ChildFiles["started"] 
   }
 }
 
+function parseReplacedState(v: unknown): ChildState | null {
+  if (typeof v !== "object" || v === null || Array.isArray(v)) return null;
+  const r = v as Record<string, unknown>;
+  if (r.s === "failed") {
+    return ["launch", "exit", "error"].includes(String(r.where))
+      && ["account", "transient", "unknown"].includes(String(r.cls))
+      && typeof r.evidence === "string" ? v as ChildState : null;
+  }
+  if (r.s === "done") return VERDICTS.includes(r.verdict as Verdict) && typeof r.report === "string" ? v as ChildState : null;
+  if (r.s === "blocked") {
+    return (r.at === "start" || r.at === "run") && typeof r.episode === "string"
+      && typeof r.screen === "string" && (typeof r.ask === "string" || r.ask === null) ? v as ChildState : null;
+  }
+  if (r.s === "starting" || r.s === "working" || r.s === "undelivered" || r.s === "stalled") return v as ChildState;
+  return null;
+}
+
 const parseReplaced = (v: Record<string, unknown> | null): Replaced | null =>
-  v && typeof v.s === "object" && v.s !== null && typeof (v.s as { s?: unknown }).s === "string" && typeof v.end === "string"
+  v && parseReplacedState(v.s) !== null && typeof v.end === "string"
     && typeof v.failed === "boolean" && Array.isArray(v.skipped) && v.skipped.every((x) => typeof x === "string") && typeof v.tail === "string"
     ? v as Replaced : null;
 
@@ -215,7 +233,7 @@ export async function readChildFiles(dir: AbsPath, now = Date.now()): Promise<Ch
     nudgedTurn: /^-?\d+$/.test(nudged) ? Number(nudged) : null,
     surfaced: new Set(names.flatMap((n) => (n.startsWith("surfaced-") ? [n.slice(9)] : []))),
     respawnedAs,
-    replaced: parseReplaced(await readJsonObject(join(dir, "replaced.json"))),
+    replaced: parseReplaced(await readJsonObject(replacedPath(dir))),
     told: new Set(names.flatMap((n) => (n.startsWith("told-") ? [n.slice(5)] : []))),
   };
 }
@@ -284,7 +302,10 @@ export async function claim(run: AbsPath, l: Launch): Promise<boolean> {
   }
 }
 
-export const writeReplaced = (dir: AbsPath, r: Replaced) => writeJson(join(dir, "replaced.json"), r);
+export async function writeReplaced(dir: AbsPath, r: Replaced): Promise<void> {
+  await mkdir(parentDir(dir), { recursive: true });
+  await writeJson(replacedPath(dir), r);
+}
 
 /** Written last, so a crash before it leaves the round uncollected. */
 export function writeCollected(dir: AbsPath, c: Collected): Promise<void> {
@@ -425,7 +446,7 @@ const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(
 
 /** A local address as it is. Any other (machine-qualified like `vmx-abc/t1`, or long) as a short tag that is still a
  *  valid name part: its last segment's slug and a hash of the whole address, so two machines' `t1` stay apart. */
-function parentTag(parent: Terminal): string {
+export function parentTag(parent: Terminal): string {
   if (/^[a-z0-9-]+$/.test(parent) && parent.length <= 16) return parent;
   const hash = createHash("sha256").update(parent).digest("hex");
   const last = parent.slice(parent.lastIndexOf("/") + 1).toLowerCase().replace(/[^a-z0-9]+/g, "").slice(0, 6);

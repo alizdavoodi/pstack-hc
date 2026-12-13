@@ -1,7 +1,7 @@
 import {
   ageMs, blockedRows, childDir, claim, collectedPath, deliverText, doneMarkers, fallbackChain, isDirty, listChildren, loadPort, parentSeat,
-  parseChildName, quote, readChildFiles, readLaunch, readTask, refusal, reportPath, respawnLaunch, runDir, seatText, spawn, table, treeChanged,
-  writeCollected, writeMarker, writeReplaced,
+  parentTag, parseChildName, quote, readChildFiles, readLaunch, readTask, refusal, reportPath, respawnLaunch, runDir, seatText, spawn, table,
+  treeChanged, writeCollected, writeMarker, writeReplaced,
 } from "./child.ts";
 import { join } from "node:path";
 import { locate, parseAbsPath } from "./config.ts";
@@ -345,6 +345,8 @@ const watchers = async (main: HcTerminal) => (await hc.ls(`pstack.watch=${watchL
 /** Forwarded on the watcher's launch line, because hc starts programs with the core's environment, not the caller's. */
 const WATCH_ENV = ["HOME", "PATH", "XDG_CONFIG_HOME", "XDG_STATE_HOME", "PSTACK_HC_TREE", "PSTACK_HC_BIN"] as const;
 
+const watcherName = (parent: Terminal): Terminal => parseTerminal(`pstack-watch-${parentTag(parent)}`);
+
 /** Ping mode: the caller is no pstack-hc child (nobody talks to a child, and it may not wake) and one watcher is live
  *  for it, started here when missing. A watcher that cannot start leaves the caller in poll mode. */
 async function ensureWatcher(self: HcTerminal, bin: AbsPath, env: Env): Promise<boolean> {
@@ -353,7 +355,7 @@ async function ensureWatcher(self: HcTerminal, bin: AbsPath, env: Env): Promise<
   if (await adopt(self)) return true;
   const fwd = Object.fromEntries(WATCH_ENV.flatMap((k) => (env[k] ? [[k, env[k]!]] : [])));
   try {
-    await hc.daemon({ name: `pstack-watch-${self.address}`, labels: watchLabels(self), env: fwd, command: [bin, "watch", self.address], parent: self.address });
+    await hc.daemon({ name: watcherName(self.address), labels: watchLabels(self), env: fwd, command: [bin, "watch", self.address], parent: self.address });
     return true;
   } catch (e) {
     if (e instanceof HcError) return false;
@@ -365,7 +367,7 @@ async function ensureWatcher(self: HcTerminal, bin: AbsPath, env: Env): Promise<
  *  exit note at the shell prompt (measured). The next agent here takes it over by relabeling it. */
 async function adopt(self: HcTerminal): Promise<boolean> {
   if (self.session === null) return false;
-  const w = await hc.get(parseTerminal(`pstack-watch-${self.address}`));
+  const w = await hc.get(watcherName(self.address));
   const was = Number(w?.labels["pstack.session"]);
   if (!w?.live || w.parent !== self.address || !(was > 1) || running(was)) return false;
   await hc.label(w.address, watchLabels(self));
