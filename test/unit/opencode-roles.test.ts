@@ -11,7 +11,7 @@ const general = parseRole("general", rf);
 const launchOptions: LaunchOptions = {
   approvals: "auto", readonly: false, maySpawn: false,
   dir: "/state/c1" as AbsPath, cwd: "/repo" as AbsPath, tree: "/nix/tree/pstack" as AbsPath,
-  templates: null, git: null, persona: null, blind: null, piExtensions: [],
+  templates: null, git: null, persona: null,
 };
 
 function resolveGeneral(line: string, parent: ParentSeat): readonly ResolvedSeat[] {

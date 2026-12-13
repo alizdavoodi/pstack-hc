@@ -55,7 +55,7 @@ export const opencode: CliProfile = {
       ...(o.approvals === "full" ? ["--auto"] : []),
     ];
   },
-  refuse: (o) => o.blind ? "cannot carry a blind test writer: its read confinement is not measured" : null,
+  refuse: () => null,
   parse(argv) {
     const word = argv.findLast((w) => w.startsWith("OPENCODE_CONFIG_CONTENT="));
     if (word === undefined) return { model: null, effort: null };

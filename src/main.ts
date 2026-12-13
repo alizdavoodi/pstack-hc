@@ -30,9 +30,9 @@ const has = (a: Args, f: string) => a.flags.has(f);
 export const COMMANDS: Readonly<Record<string, Command>> = {
   spawn: {
     who: "parent",
-    args: "<role> [brief.md…|task.json]",
+    args: "<role> [brief.md…]",
     pos: [1, Infinity],
-    help: "Start children: seats times brief files. The test writer role takes one task.json and seals new tests from a confined capsule.",
+    help: "Start children: seats times brief files.",
     flags: {
       "--subagent-type": { kind: "string", arg: "P", help: "persona; poteto-agent and comment-sicko also grant spawning" },
       "--readonly": { kind: "bool", help: "the child may change no file but its report" },

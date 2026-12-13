@@ -4,7 +4,7 @@
 
 Run upstream [pstack](https://github.com/cursor/plugins/tree/main/pstack) skills outside Cursor, with every subagent running in its own `hc` terminal.
 
-[Overview](#overview) | [Requirements](#requirements) | [Install](#install) | [First run](#first-run) | [Configuration](#configuration) | [Commands](#commands) | [Blind test writing](#blind-test-writing) | [State and worktrees](#state-and-worktrees) | [Sync upstream](#sync-upstream) | [Status](#status)
+[Overview](#overview) | [Requirements](#requirements) | [Install](#install) | [First run](#first-run) | [Configuration](#configuration) | [Commands](#commands) | [State and worktrees](#state-and-worktrees) | [Sync upstream](#sync-upstream) | [Status](#status)
 
 </div>
 
@@ -17,21 +17,21 @@ When your main agent runs a pstack skill inside an `hc` terminal, `pstack-hc` ma
 1. **Role routing.** `pstack-hc spawn` reads `~/.config/pstack-hc/config.toml` and maps each role to a seat (a CLI, model, and optional reasoning effort). A role resolves to a single child, a multi-model panel (one child per seat), or a pool (one seat chosen from a different model family than the parent).
 2. **Terminal execution.** Each child starts in its own `hc` terminal with a brief file, a role contract, and CLI-specific permission and sandbox flags.
 3. **Background watching.** A watcher terminal (`pstack-watch-<terminal>`) delivers briefs past startup dialogs, nudges stalled children, retries transient errors up to two times, falls back to another provider on account or quota errors, and sends a message to the main agent when a child has news.
-4. **Collection.** Ordinary children write their answer to `report.md` and run `pstack-hc done` to finish a round with a verdict (`DONE`, `PASS`, `ISSUES`, or `BLOCKED`). Blind test writers have no shell, write `.pstack/report.md` inside their capsule, and finish when their turn ends. The main agent runs `pstack-hc collect` to read verdicts, report paths, and terminal status.
-5. **Isolation.** Children spawned with `--environment cloud` work in dedicated git worktrees under `.pstack/worktrees/`. Blind test writers run inside an isolated directory (a capsule) containing only committed specification and context files.
+4. **Collection.** Each child writes its answer to `report.md` and runs `pstack-hc done` to finish a round with a verdict (`DONE`, `PASS`, `ISSUES`, or `BLOCKED`). The main agent runs `pstack-hc collect` to read verdicts, report paths, and terminal status.
+5. **Isolation.** Children spawned with `--environment cloud` work in dedicated git worktrees under `.pstack/worktrees/`.
 
 ### Supported CLIs
 
 `pstack-hc` supports Linux and macOS (`x86_64` and `aarch64`) with six coding CLIs as main agents and as child seats:
 
-| CLI | Project | Invoke a skill | Primary skill folder | Extra folders checked by `doctor` | Blind `test writer` |
-| --- | --- | --- | --- | --- | --- |
-| `claude` | Claude Code | `/poteto-mode` | `~/.claude/skills` | None | No |
-| `codex` | OpenAI Codex CLI | `$poteto-mode` | `~/.codex/skills` | None | No |
-| `pi` | pi coding agent | `/skill:poteto-mode` | `~/.agents/skills` | `~/.pi/agent/skills` | Yes |
-| `omp` | oh-my-pi | `/skill:poteto-mode` | `~/.agents/skills` | `~/.omp/agent/skills` | Yes |
-| `opencode` | opencode | `@poteto-mode` | `~/.agents/skills` | `~/.config/opencode/skills` | No |
-| `agy` | Antigravity CLI | `/poteto-mode` | `~/.gemini/config/skills` | `~/.gemini/antigravity-cli/skills`, `~/.gemini/skills` | No |
+| CLI | Project | Invoke a skill | Primary skill folder | Extra folders checked by `doctor` |
+| --- | --- | --- | --- | --- |
+| `claude` | Claude Code | `/poteto-mode` | `~/.claude/skills` | None |
+| `codex` | OpenAI Codex CLI | `$poteto-mode` | `~/.codex/skills` | None |
+| `pi` | pi coding agent | `/skill:poteto-mode` | `~/.agents/skills` | `~/.pi/agent/skills` |
+| `omp` | oh-my-pi | `/skill:poteto-mode` | `~/.agents/skills` | `~/.omp/agent/skills` |
+| `opencode` | opencode | `@poteto-mode` | `~/.agents/skills` | `~/.config/opencode/skills` |
+| `agy` | Antigravity CLI | `/poteto-mode` | `~/.gemini/config/skills` | `~/.gemini/antigravity-cli/skills`, `~/.gemini/skills` |
 
 When you link skills manually or through Home Manager, link them into the **Primary skill folder** for each CLI you use. `pstack-hc doctor` inspects both the primary and extra folders for name collisions.
 
@@ -40,8 +40,8 @@ When you link skills manually or through Home Manager, link them into the **Prim
 You need these tools on Linux or macOS before installing `pstack-hc`:
 
 - **`hc` ([herdr-core](https://github.com/herdrdev/herdr-core)) on `PATH`.** Install it with `curl -fsSL https://releases.herdr.dev/core/install.sh | sh` or from the [herdr-core repository](https://github.com/herdrdev/herdr-core). Start your main agent inside an `hc` terminal so `HC_TERMINAL_ID` is set. `pstack-hc` refuses to spawn outside `hc` because every child is an `hc` child of the calling terminal. The [Herdr desktop app](https://github.com/herdrdev/herdr-app) is optional and runs on the same core.
-- **At least one supported CLI on `PATH`.** Install `claude`, `codex`, `pi`, `omp`, `opencode`, or `agy`. If you want blind test writing, or want `pstack-hc doctor`'s `test writer` check to pass, you also need `pi` or `omp`.
-- **`git`.** Required for `--environment cloud` worktrees, `"test writer"`, and `"test deduplicator"`.
+- **At least one supported CLI on `PATH`.** Install `claude`, `codex`, `pi`, `omp`, `opencode`, or `agy`.
+- **`git`.** Required for `--environment cloud` worktrees.
 - **Either Bun (no Nix required) or Nix with flakes.** Use [Bun](https://bun.sh) if you do not use Nix or NixOS. Use Nix with flakes (and optionally Home Manager) if you want declarative builds and automatic skill symlinks.
 
 ## Install
@@ -230,9 +230,6 @@ warn  skills /Users/you/.claude/skills: 2 names are not pstack-hc's and shadow p
 
    Fix any `FAIL` lines and rerun `pstack-hc doctor`. `doctor` checks `hc` reachability, every configured seat, conflicting installs, skill collisions, and prints the resolved role table.
 
-   > [!NOTE]
-   > `doctor` checks whether the `"test writer"` role resolves to `pi` or `omp`, the two CLIs with measured read confinement. `setup` does not write a `"test writer"` line, so it inherits `general`. If `general` resolves to another CLI (such as `claude`), `doctor` prints `FAIL  test writer: claude: spawn refuses it: cannot carry a blind test writer: its read confinement is not measured`. Outside an `hc` terminal, `doctor` prints `FAIL  test writer: cannot tell which CLI you are; name a seat`. To clear it, add a valid `pi` or `omp` seat under `[roles]`, such as `"test writer" = "pi:<provider>/<model> high"`. If you do not use blind test writing and have neither `pi` nor `omp`, that single `FAIL` does not block normal skills.
-
 4. List your installed skills with `ls "$(pstack-hc where pstack)/skills"`. Start with `poteto-help` or `poteto-mode` using your CLI's invocation syntax from [Supported CLIs](#supported-clis), such as `/poteto-help` in Claude Code or `agy`, `$poteto-help` in Codex, `/skill:poteto-help` in `pi` or `omp`, or `@poteto-help` in `opencode`.
 
 To read the full operational manual that pstack skills reference, run `pstack-hc --skill`.
@@ -264,7 +261,7 @@ nothing pending
 
 One file at `~/.config/pstack-hc/config.toml` (or `$XDG_CONFIG_HOME/pstack-hc/config.toml`) configures every main CLI.
 
-The block below is an annotated example after hand-editing. `pstack-hc setup` generates a smaller starting file: it leaves `[on_done_by_role]` empty and omits `[blind]`, `"test writer"`, and `"test deduplicator"`. Replace the example model IDs with models your installed CLIs accept.
+The block below is an annotated example after hand-editing. `pstack-hc setup` generates a starting file with an empty `[on_done_by_role]` table and only the seats your machine can run. Replace the example model IDs with models your installed CLIs accept.
 
 ```toml
 budget    = "large"    # default effort for seats without one: unlimited | large | medium | small
@@ -273,10 +270,6 @@ on_done   = "retain"   # child terminal after collection: retain | remove
 
 [on_done_by_role]
 "swarm workers" = "remove"
-
-# Optional: provider extensions loaded inside pi during confined blind test runs.
-# [blind]
-# pi_extensions = ["~/.pi/agent/extensions/my-provider.ts"]
 
 [roles]
 "feature, refactoring"   = "inherit-parent"
@@ -290,11 +283,9 @@ on_done   = "retain"   # child terminal after collection: retain | remove
 "interrogate reviewers"  = ["claude:opus xhigh", "codex:gpt-6.1-sol xhigh"]
 
 # Additional roles defined by pstack-hc:
-general             = "inherit-parent"
-fast                = "claude:haiku low"
-fallback            = ["codex:gpt-6.1-sol high", "inherit-parent"]
-"test writer"       = "pi:openai/gpt-6.1-sol high"
-"test deduplicator" = "inherit-parent"
+general  = "inherit-parent"
+fast     = "claude:haiku low"
+fallback = ["codex:gpt-6.1-sol high", "inherit-parent"]
 ```
 
 After every edit to `config.toml`, run `pstack-hc doctor`. `doctor` prints every config error one per line, whereas `spawn` and `collect` print only the first line of a config error and exit `70`.
@@ -305,7 +296,6 @@ After every edit to `config.toml`, run `pstack-hc doctor`. `doctor` prints every
 - **Effort levels and budget.** Valid effort levels are `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, and `max`. When a seat omits an effort, `budget` supplies the target (`unlimited` maps to `max`, `large` to `xhigh`, `medium` to `high`, and `small` to `medium`) and clamps it to the closest level the model supports. A seat that names an effort pins it, so `--effort` on `spawn` leaves it unchanged.
 - **Role kinds.** A single role takes one seat. A panel role (such as `"arena runners"` or `"interrogate reviewers"`) takes a list and starts one child per seat. A pool role (`"arena cross-judge pool"`) takes a list and picks one seat from a different model family than the parent or `--unlike` target. `fallback` is a chain tried in order when a child fails with an account, billing, auth, or missing-model error.
 - **Model checks.** `pi` (`pi --list-models`), `omp` (`omp models --json`), `opencode` (`opencode api get /api/model`), and `agy` (`agy models`) expose live model catalogs that `setup` and `doctor` validate. `claude` and `codex` have no model-listing command, so `doctor` prints `warn` for their seats instead of failing.
-- **Blind provider extensions.** `[blind].pi_extensions` accepts an array of absolute paths or `~/...` paths. Only `pi` loads them during blind test runs, and those files execute as trusted code inside `pi`'s process. `doctor` prints `FAIL` if a listed file is missing and `warn` when it exists.
 
 ### Child approval modes
 
@@ -330,7 +320,7 @@ Run `pstack-hc` (or `pstack-hc --help`) for a command summary, and `pstack-hc <c
 | --- | --- | --- |
 | `pstack-hc setup` | Operator | Write `~/.config/pstack-hc/config.toml` from detected CLIs and models when absent. |
 | `pstack-hc doctor` | Operator | Validate `hc`, seats, conflicts, and skill collisions, then print the resolved role table. |
-| `pstack-hc spawn <role> <brief.md>...` | Parent | Start children (`seats x brief files`), or start `"test writer"` with one `task.json`. |
+| `pstack-hc spawn <role> <brief.md>...` | Parent | Start children (`seats x brief files`). |
 | `pstack-hc collect [child...]` | Parent | Print finished reports and pending children without blocking or sending. |
 | `pstack-hc wait [child...]` | Parent | Blocking collection for callers without a watcher, such as nested children. Waits up to 100 s for news (up to 110 s total if it starts a redelivery or retry). |
 | `pstack-hc done [--status V]` | Child | Mark the current round complete (`DONE`, `PASS`, `ISSUES`, or `BLOCKED`) after writing `report.md`. |
@@ -349,20 +339,11 @@ Because children run as `hc` terminals (and stay alive after collection when `on
 - `hc interrupt <child>` stops the child's active turn.
 - `hc kill <child> && hc rm <child>` stops and removes a running or retained child terminal.
 
-## Blind test writing
-
-`pstack-hc` adds two dedicated roles for writing tests from a specification without exposing production implementation code:
-
-- **`"test writer"`** takes one `task.json` file naming a git commit (`base`), a specification file, a destination folder (`dest`), and curated context files (`declarations`, `examples`, `support`, `docs`). `pstack-hc` copies only those committed blobs into an isolated capsule and launches a confined `pi` or `omp` child with file tools only and no shell. When the writer writes `.pstack/report.md` and ends its turn, `pstack-hc collect` seals new files under `dest` into `<child-state-dir>/sealed/` and records their SHA-256 hashes in `sealed.json`.
-- **`"test deduplicator"`** runs in its own git worktree after your implementation passes the sealed tests. It removes duplicate tests and merges related test files without changing tested behavior.
-
-Run `pstack-hc --skill` (or read `port/manual.md`) for the `task.json` schema and the full six-step workflow.
-
 ## State and worktrees
 
-- **Run state.** `~/.local/state/pstack-hc/runs/<terminal>-<created-ms>[-<session-pid>]/<child>/` (or under `$XDG_STATE_HOME`) stores each child's `brief.md`, `report.md`, `launch.json`, markers, saved screen tails (`collected-<round>.json`), and blind capsules or sealed tests. Nested children live under `<child>/sub/`. Inside an `hc` terminal, `pstack-hc where store` prints the active run folder for a main agent, or `<child>/sub/` for a child. `pstack-hc` never deletes briefs, reports, launch records, markers, or collected snapshots. A later blind-writer round replaces `sealed/` and `sealed.json` with the new seal.
+- **Run state.** `~/.local/state/pstack-hc/runs/<terminal>-<created-ms>[-<session-pid>]/<child>/` (or under `$XDG_STATE_HOME`) stores each child's `brief.md`, `report.md`, `launch.json`, markers, and saved screen tails (`collected-<round>.json`). Nested children live under `<child>/sub/`. Inside an `hc` terminal, `pstack-hc where store` prints the active run folder for a main agent, or `<child>/sub/` for a child. `pstack-hc` never deletes files in this directory.
 - **`$XDG_STATE_HOME` and `hc`.** `hc` also reads `$XDG_STATE_HOME` to locate its core socket. Keep `$XDG_STATE_HOME` aligned with the running `hc` core, or set `HC_SOCKET` to the core socket path.
-- **Git worktrees.** Children spawned with `--environment cloud` (and `"test deduplicator"`) work in `<repo>/.pstack/worktrees/<child>` on branch `pstack/<child>`. `pstack-hc` appends `.pstack/` to the repository's `info/exclude` and never deletes worktrees.
+- **Git worktrees.** Children spawned with `--environment cloud` work in `<repo>/.pstack/worktrees/<child>` on branch `pstack/<child>`. `pstack-hc` appends `.pstack/` to the repository's `info/exclude` and never deletes worktrees.
 - **Launch templates.** Each spawn writes a single-use template in `~/.config/herdr-core/templates` (or `$XDG_CONFIG_HOME/herdr-core/templates`) and removes it once `hc run` creates the terminal.
 
 ## Sync upstream
@@ -374,10 +355,10 @@ The pinned upstream [cursor/plugins](https://github.com/cursor/plugins) revision
 What is verified today:
 
 - **Unit tests and build checks.** `nix flake check` and `nix build` run the generator checks, CLI invariants, doc checks, and pure unit tests (`bun test test/unit`).
-- **Hermetic integration tests.** `bun test` tests `spawn`, `collect`, `wait`, `watch`, `done`, retries, fallback, nudges, approval dialogs, blind sealing, and terminal lifecycles against fake CLIs in a private `hc` core.
-- **Protocol models.** `bun run test:tear` runs state-model tests for child completion, the wait loop, and blind capsules. Known-bug interleavings are currently masked (`--masks` lists them).
+- **Hermetic integration tests.** `bun test` tests `spawn`, `collect`, `wait`, `watch`, `done`, retries, fallback, nudges, approval dialogs, and terminal lifecycles against fake CLIs in a private `hc` core.
+- **Protocol models.** `bun run test:tear` runs state-model tests for child completion and the wait loop. Known-bug interleavings are currently masked (`--masks` lists them).
 - **Home Manager install.** `nix/home-manager.nix` has been applied to a real user home with all four managed skill folders.
-- **Live CLI sessions.** Real Claude Code children (`bash verify/live.sh claude`), live `agy` main and child sessions (both `auto` and `full` approvals), live `opencode` main and child sessions, a live `pi` blind test-writer probe (`verify/blind-live.ts`, tailored to a `pi` provider extension and model), and `omp` launch and confinement flags (`omp 18.18.8` and `18.19.0`) have been verified.
+- **Live CLI sessions.** Real Claude Code children (`bash verify/live.sh claude`), live `agy` main and child sessions (both `auto` and `full` approvals), live `opencode` main and child sessions, and measured `omp` launch flags (`omp 18.18.8` and `18.19.0`) have been verified.
 
 What has not been verified end-to-end with live providers:
 

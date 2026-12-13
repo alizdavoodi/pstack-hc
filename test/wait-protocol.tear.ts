@@ -65,7 +65,6 @@ const cfg: Config = {
   onDone: "retain",
   onDoneByRole: new Map(),
   roles: new Map(),
-  blind: { piExtensions: [] },
 };
 const rf: RolesFile = { roles: [] };
 const grants: Grants = { tree: "/pstack" as AbsPath, templates: "/tpl" as AbsPath };
@@ -247,7 +246,6 @@ const protocol = host<App, Act, Reply, Snap>({
         bin: "/bin/pstack-hc" as AbsPath,
         grants,
         gitReadonly: false,
-        blind: null,
       });
       const l = planned[0]!.launch;
       const won = await claim(app.run, l);

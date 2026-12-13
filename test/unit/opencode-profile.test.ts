@@ -9,7 +9,7 @@ const levels: readonly Level[] = ["off", "minimal", "low", "medium", "high", "xh
 const options = (overrides: Partial<LaunchOptions> = {}): LaunchOptions => ({
   approvals: "auto", readonly: false, maySpawn: false,
   dir: "/state/c1" as AbsPath, cwd: "/repo" as AbsPath, tree: "/nix/tree/pstack" as AbsPath,
-  templates: null, git: null, persona: null, blind: null, piExtensions: [],
+  templates: null, git: null, persona: null,
   ...overrides,
 });
 const seat = (model: string | null, effort: Level | null): ResolvedSeat => ({
@@ -126,7 +126,6 @@ describe("opencode launch JSON and permissions", () => {
     ["dir", { dir: "/other/state" as AbsPath }],
     ["cwd", { cwd: homedir() as AbsPath }],
     ["tree", { tree: "/other/tree" as AbsPath }],
-    ["piExtensions", { piExtensions: ["/trusted/provider.ts" as AbsPath] }],
   ];
   for (const approvals of ["auto", "full"] as const) {
     for (const readonly of [false, true]) {
@@ -145,14 +144,11 @@ describe("opencode launch JSON and permissions", () => {
   }
 });
 
-describe("opencode blind-writer refusal", () => {
+describe("opencode refusal", () => {
   for (const approvals of ["auto", "full"] as const) {
     for (const readonly of [false, true]) {
-      test(`refuses only blind writers (${approvals}, readonly=${readonly})`, () => {
+      test(`never refuses launches (${approvals}, readonly=${readonly})`, () => {
         expect(opencode.refuse(options({ approvals, readonly }))).toBeNull();
-        expect(opencode.refuse(options({ approvals, readonly, blind: { capsule: "/capsule" as AbsPath } }))).toBe(
-          "cannot carry a blind test writer: its read confinement is not measured",
-        );
       });
     }
   }

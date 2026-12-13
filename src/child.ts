@@ -1,5 +1,5 @@
-import { createHash, randomUUID } from "node:crypto";
-import { appendFile, copyFile, link, lstat, mkdir, mkdtemp, readdir, readFile, rename, rm, stat, utimes, writeFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { appendFile, copyFile, link, mkdir, mkdtemp, readdir, readFile, rename, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, resolve as resolvePath } from "node:path";
 import { insideSandbox } from "./cli/codex.ts";
 import { PROFILES, offeredFrom } from "./cli/index.ts";
@@ -12,8 +12,6 @@ import { blockedEpisode, lastLine, observe, permissionAsk, VERDICTS } from "./ob
 import type { ChildState, Verdict } from "./observe.ts";
 import { launchWords, parseRole, parseRolesFile, resolve, roleKind } from "./roles.ts";
 import type { CliName, EffortFlag, Level, Offered, ParentSeat, ResolvedSeat, RoleName, RolesFile } from "./roles.ts";
-import type { CapsuleFile, RelPath, TestTask } from "./test-task.ts";
-import { parseTestTask } from "./test-task.ts";
 
 export type ChildName = string & { readonly __child: unique symbol }; // <slug>-<k>[r<attempt>]-<parentAddr>, <= 32 chars
 export type Persona = "poteto-agent" | "comment-sicko";
@@ -26,7 +24,6 @@ export type Launch = {
   bin: AbsPath; // the parent's own pstack-hc executable: a child runs the same build, and need not find it on PATH
   readonly: boolean; isolate: (GitRepo & { branch: string; base: string }) | null;
   persona: Persona | null;
-  blind: { base: string; capsule: AbsPath; dest: RelPath } | null;
   maySpawn: boolean; depth: number; lifecycle: Lifecycle; parent: Terminal;
 };
 
@@ -97,7 +94,6 @@ export const childDir = (run: AbsPath, name: ChildName): AbsPath => join(run, na
 export const reportPath = (dir: AbsPath): AbsPath => join(dir, "report.md") as AbsPath;
 export const collectedPath = (dir: AbsPath, round: number): AbsPath => join(dir, `collected-${round}.json`) as AbsPath;
 const briefPath = (dir: AbsPath): AbsPath => join(dir, "brief.md") as AbsPath;
-const writerBriefPath = (l: Launch): AbsPath => l.blind ? join(l.blind.capsule, ".pstack", "brief.md") as AbsPath : briefPath(l.dir);
 
 const launchPath = (dir: AbsPath) => join(dir, "launch.json");
 
@@ -126,8 +122,7 @@ export async function doneMarkers(run: AbsPath): Promise<ReadonlySet<string>> {
 
 /** launch.json is written by this module only, so it is trusted. */
 export async function readLaunch(dir: AbsPath): Promise<Launch> {
-  const l = JSON.parse(await readFile(join(dir, "launch.json"), "utf8")) as Launch;
-  return { ...l, blind: l.blind ?? null };
+  return JSON.parse(await readFile(join(dir, "launch.json"), "utf8")) as Launch;
 }
 
 /** Milliseconds since the launch was planned. */
@@ -137,8 +132,6 @@ export async function ageMs(dir: AbsPath, now = Date.now()): Promise<number> {
 
 /** The parent's brief, without the contract composeBrief put in front of it. */
 export async function readTask(dir: AbsPath): Promise<string> {
-  const l = await readLaunch(dir);
-  if (l.blind) return readFile(join(dir, "test-task.json"), "utf8");
   const brief = await readFile(briefPath(dir), "utf8");
   const at = brief.indexOf(TASK_LINE);
   return at < 0 ? brief : brief.slice(at + TASK_LINE.length);
@@ -245,130 +238,17 @@ const lastReportMarker = async (dir: AbsPath, f: ChildFiles) => {
   return Math.max(await mtime(`done-${f.doneRounds}.json`), await mtime(`collected-${f.collectedRounds}.json`));
 };
 
-/** Both hands can publish the same round. No extra completion state or second collection path. A later round needs a
- *  report written after the last round's marker, so a turn that leaves the report alone is no round. */
-export async function completeBlind(l: Launch, t: HcTerminal | null, f: ChildFiles): Promise<ChildFiles> {
-  if (!l.blind || f.doneRounds > f.collectedRounds || observe(l, t, f, "", reportPath(l.dir)).s !== "stalled") return f;
-  const meta = join(l.blind.capsule, ".pstack");
-  if (!(await lstat(meta).catch(() => null))?.isDirectory()) return f;
-  const report = join(meta, "report.md");
-  const s = await lstat(report).catch(() => null);
-  if (!s?.isFile() || s.mtimeMs <= await lastReportMarker(l.dir, f) || !(await readFile(report, "utf8").catch(() => "")).trim()) return f;
-  await recordDone(l.dir, Math.max(f.doneRounds, f.collectedRounds) + 1, "DONE");
-  return readChildFiles(l.dir);
-}
-
-export type Sealed = { base: string; dest: RelPath; files: readonly { path: RelPath; sha256: string }[] };
-export type SealResult = { folder: AbsPath; count: number; ignored: readonly string[] };
-
-/** Walk without following symlinks, including a symlink that replaces an input directory. */
-async function capsuleEntries(root: AbsPath, prefix = ""): Promise<Map<string, "file" | "other">> {
-  const out = new Map<string, "file" | "other">();
-  for (const e of await readdir(join(root, prefix), { withFileTypes: true })) {
-    const path = prefix ? `${prefix}/${e.name}` : e.name;
-    if (e.isDirectory()) for (const [p, kind] of await capsuleEntries(root, path)) out.set(p, kind);
-    else out.set(path, e.isFile() ? "file" : "other");
-  }
-  return out;
-}
-
-/** The trusted input list is outside the writer's barrier. A changed capsule manifest cannot bless a new file. */
-export async function sealBlind(l: Launch): Promise<SealResult | null> {
-  if (!l.blind) return null;
-  const { capsule, base, dest } = l.blind;
-  const inputs = JSON.parse(await readFile(join(l.dir, "test-task.json"), "utf8")) as CapsuleInputs;
-  const entries = await capsuleEntries(capsule);
-  const ignored: string[] = [];
-  const inputPaths = new Set(inputs.files.map((f) => String(f.path)));
-  for (const file of inputs.files) {
-    if (entries.get(file.path) !== "file") { ignored.push(`${file.path} (changed or deleted input)`); continue; }
-    const bytes = await readFile(join(capsule, file.path));
-    const blob = createHash(file.blob.length === 64 ? "sha256" : "sha1").update(`blob ${bytes.length}\0`).update(bytes).digest("hex");
-    if (blob !== file.blob) ignored.push(`${file.path} (changed input)`);
-  }
-  const manifest = ".pstack/manifest.json";
-  const expected = JSON.stringify({ base: inputs.base, dest: inputs.dest, files: inputs.files }, null, 2) + "\n";
-  if (entries.get(manifest) !== "file" || await readFile(join(capsule, manifest), "utf8") !== expected)
-    ignored.push(`${manifest} (changed or deleted manifest)`);
-  if (entries.get(".pstack/report.md") !== "file") throw new Error("blind writer report disappeared before sealing");
-  const folder = join(l.dir, "sealed") as AbsPath;
-  // Built whole beside sealed/ and swapped in, so a test deleted since the last round leaves the seal too. A crash
-  // between the renames leaves no sealed/ and no collected marker, so the next pass seals again.
-  const next = tmpBeside(folder);
-  const files: { path: RelPath; sha256: string }[] = [];
-  for (const [path, kind] of [...entries].sort(([a], [b]) => a.localeCompare(b))) {
-    if (inputPaths.has(path) || path.startsWith(".pstack/")) continue;
-    if (kind !== "file" || !path.startsWith(dest + "/")) { ignored.push(path); continue; }
-    const bytes = await readFile(join(capsule, path));
-    const target = join(next, path);
-    await mkdir(dirname(target), { recursive: true });
-    await writeFile(target, bytes);
-    files.push({ path: path as RelPath, sha256: createHash("sha256").update(bytes).digest("hex") });
-  }
-  await mkdir(next, { recursive: true });
-  const old = tmpBeside(folder);
-  await rename(folder, old).catch((e: NodeJS.ErrnoException) => { if (e.code !== "ENOENT") throw e; });
-  await rename(next, folder);
-  await rm(old, { recursive: true, force: true });
-  await replaceFile(reportPath(l.dir), await readFile(join(capsule, ".pstack/report.md"), "utf8"));
-  await writeJson(join(l.dir, "sealed.json"), { base, dest, files } satisfies Sealed);
-  return { folder, count: files.length, ignored };
-}
-
 export function parseChildName(s: string): ChildName {
   if (!/^[a-z0-9][a-z0-9-]*$/.test(s) || s.length > 32) throw new Refused(`not a child name: ${JSON.stringify(s)}`);
   return s as ChildName;
 }
 
 // git runs here and nowhere else in src/.
-async function gitBytes(cwd: string, args: readonly string[], env: Record<string, string> = {}): Promise<Uint8Array> {
+async function git(cwd: string, args: readonly string[], env: Record<string, string> = {}): Promise<string> {
   const p = Bun.spawn(["git", ...args], { cwd, env: { ...process.env, ...env }, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
-  const [out, err, code] = await Promise.all([new Response(p.stdout).bytes(), new Response(p.stderr).text(), p.exited]);
+  const [out, err, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
   if (code !== 0) throw new Error(`git ${args[0]}: ${err.trim() || `exit ${code}`}`);
-  return out;
-}
-
-const git = async (cwd: string, args: readonly string[], env: Record<string, string> = {}) =>
-  new TextDecoder().decode(await gitBytes(cwd, args, env)).trim();
-
-export type CapsuleInputs = { repo: AbsPath; base: string; dest: RelPath; files: readonly CapsuleFile[] };
-
-/** Resolve the revision and every curated path once, before claiming a child. */
-export async function prepareCapsule(repo: AbsPath, task: TestTask): Promise<CapsuleInputs> {
-  const base = await git(repo, ["rev-parse", "--verify", `${task.base}^{commit}`]);
-  const entries = (await git(repo, ["ls-tree", "-rz", "--full-tree", base])).split("\0");
-  const blobs = new Map(entries.flatMap((line) => {
-    const m = /^(\d+) (\w+) ([a-f0-9]+)\t([\s\S]+)$/.exec(line);
-    return m ? [[m[4]!, { mode: m[1]!, type: m[2]!, blob: m[3]! }] as const] : [];
-  }));
-  const files: CapsuleFile[] = [];
-  const add = (path: RelPath, kind: CapsuleFile["kind"]) => {
-    const entry = blobs.get(path);
-    if (!entry || entry.type !== "blob") throw new Refused(`task.json: ${JSON.stringify(path)} is not a tracked blob at base`);
-    if (!["100644", "100755"].includes(entry.mode)) throw new Refused(`task.json: ${JSON.stringify(path)} is a symlink at base`);
-    // A git tree can contain a symlink ancestor even when the requested descendant is absent.
-    if (!files.some((f) => f.path === path)) files.push({ path, kind, blob: entry.blob });
-  };
-  add(task.spec, "spec");
-  for (const [key, kind] of [["declarations", "declaration"], ["examples", "example"], ["support", "support"], ["docs", "doc"]] as const)
-    for (const path of task.context[key]) add(path, kind);
-  for (const [path, entry] of blobs) {
-    if ((path === task.dest || task.dest.startsWith(path + "/")) && entry.mode !== "040000")
-      throw new Refused(`task.json: dest collides with a tracked file: ${JSON.stringify(path)}`);
-  }
-  return { repo, base, dest: task.dest, files };
-}
-
-/** Only committed bytes enter a capsule. State metadata stays outside it. */
-export async function buildCapsule(capsule: AbsPath, input: CapsuleInputs): Promise<void> {
-  await mkdir(join(capsule, ".pstack"), { recursive: true });
-  for (const file of input.files) {
-    const target = join(capsule, file.path);
-    await mkdir(dirname(target), { recursive: true });
-    await writeFile(target, await gitBytes(input.repo, ["cat-file", "blob", file.blob]), { flag: "wx" });
-  }
-  await mkdir(join(capsule, input.dest), { recursive: true });
-  await writeJson(join(capsule, ".pstack", "manifest.json"), { base: input.base, dest: input.dest, files: input.files });
+  return out.trim();
 }
 
 async function gitRepo(cwd: string): Promise<GitRepo | null> {
@@ -416,16 +296,14 @@ export async function treeChanged(l: Launch): Promise<boolean> {
 // Brief composition.
 
 const TASK_LINE = "## Task\n";
-const TAGS = ["persona-unloaded", "poteto-agent", "isolated", "shared", "readonly", "may-spawn", "no-spawn", "blind", "not-blind"] as const;
+const TAGS = ["persona-unloaded", "poteto-agent", "isolated", "shared", "readonly", "may-spawn", "no-spawn"] as const;
 
 export function seatText(s: ResolvedSeat): string {
   return s.model ? `${s.cli}:${s.model}${s.effort ? ` ${s.effort}` : ""}` : `${s.cli} (inherit-parent)`;
 }
 
-/** The child's whole system prompt: a dedicated role's own file, else the persona's agent file; null when it has none. */
-export function systemPrompt(l: Pick<Launch, "role" | "persona">, tree: AbsPath): AbsPath | null {
-  const own = DEDICATED_ROLES[l.role]?.prompt;
-  if (own) return join(tree, "..", "port", "agents", `${own}.md`) as AbsPath;
+/** The child's persona agent file, or null when it has none. */
+export function systemPrompt(l: Pick<Launch, "persona">, tree: AbsPath): AbsPath | null {
   return l.persona && join(tree, "agents", `${l.persona}.md`) as AbsPath;
 }
 
@@ -434,9 +312,8 @@ export function composeBrief(contract: string, l: Launch, pstack: AbsPath, task:
   const prompt = systemPrompt(l, pstack);
   const holds: Record<(typeof TAGS)[number], boolean> = {
     "persona-unloaded": prompt !== null && !PROFILES[l.seat.cli].carriesPersona, "poteto-agent": l.persona === "poteto-agent",
-    isolated: l.isolate !== null, shared: l.isolate === null && !l.blind,
+    isolated: l.isolate !== null, shared: l.isolate === null,
     readonly: l.readonly, "may-spawn": l.maySpawn, "no-spawn": !l.maySpawn,
-    blind: l.blind !== null, "not-blind": l.blind === null,
   };
   const values: Record<string, string> = {
     child: l.name, role: l.role, seat: seatText(l.seat), parent: l.parent, depth: String(l.depth), max_depth: String(MAX_DEPTH),
@@ -457,18 +334,10 @@ export function composeBrief(contract: string, l: Launch, pstack: AbsPath, task:
 
 // Planning.
 
-/** Port roles that carry a fixed system prompt of their own, `port/agents/<prompt>.md`: the flags `plan` refuses for them, and
- *  whether they always get a worktree. The test writer's prompt is null here because its blind launch line carries it. */
-const DEDICATED_ROLES: Readonly<Record<string, { prompt: string | null; refuses: readonly string[]; isolate: boolean }>> = {
-  "test writer": { prompt: null, refuses: ["--environment cloud", "--readonly", "--may-spawn", "--subagent-type"], isolate: false },
-  "test deduplicator": { prompt: "test-deduplicator", refuses: ["--readonly", "--may-spawn", "--subagent-type"], isolate: true },
-};
-
 export type PlanInput = {
   self: HcTerminal; role: RoleName; seats: readonly ResolvedSeat[]; briefs: readonly AbsPath[]; flags: SpawnFlags;
   cfg: Config; run: AbsPath; taken: ReadonlySet<string>; cwd: AbsPath; repo: GitRepo | null; bin: AbsPath; grants: Grants;
   gitReadonly: boolean; // the caller runs where .git cannot be written, such as inside codex's sandbox
-  blind: Pick<CapsuleInputs, "base" | "dest"> | null;
 };
 export type Planned = { launch: Launch; brief: AbsPath };
 
@@ -490,17 +359,17 @@ export function childName(stem: string, k: number, attempt: number, parent: Term
 }
 
 /** The variables the child's launch line sets: `pstack-hc done` and the contract read them. */
-export const launchEnv = (l: Pick<Launch, "dir" | "bin" | "blind">): Readonly<Record<string, string>> =>
-  ({ PSTACK_HC_DIR: l.dir, PSTACK_HC_BIN: l.bin, ...(l.blind ? { PSTACK_CAPSULE: l.blind.capsule } : {}) });
+export const launchEnv = (l: Pick<Launch, "dir" | "bin">): Readonly<Record<string, string>> =>
+  ({ PSTACK_HC_DIR: l.dir, PSTACK_HC_BIN: l.bin });
 
-type ArgvInput = Pick<Launch, "name" | "role" | "readonly" | "maySpawn" | "dir" | "cwd" | "isolate" | "persona" | "blind">;
+type ArgvInput = Pick<Launch, "name" | "readonly" | "maySpawn" | "dir" | "cwd" | "isolate" | "persona">;
 const launchOptions = (cfg: Config, l: ArgvInput, g: Grants): LaunchOptions => ({
   approvals: cfg.approvals, readonly: l.readonly, maySpawn: l.maySpawn, dir: l.dir, cwd: l.cwd, tree: g.tree,
   templates: l.maySpawn ? g.templates : null,
   // git names a worktree's own git dir after the worktree folder, which is the child name.
   git: l.isolate && { common: l.isolate.common, gitdir: join(l.isolate.common, "worktrees", l.name) as AbsPath, signs: l.isolate.signs },
   persona: systemPrompt(l, g.tree),
-  blind: l.blind && { capsule: l.blind.capsule }, piExtensions: cfg.blind.piExtensions, hcSocket: g.hcSocket,
+  hcSocket: g.hcSocket,
 });
 
 /** Why `seat` cannot carry this child's launch, as `<seat>: <why>`, or null. */
@@ -518,27 +387,14 @@ function launchArgv(seat: ResolvedSeat, cfg: Config, l: ArgvInput, g: Grants): r
 /** Pure. Every Launch decided before any side effect; throws Refused on depth, grant, brief or name problems. */
 export function plan(p: PlanInput): readonly Planned[] {
   const { self, flags } = p;
-  const dedicated = DEDICATED_ROLES[p.role];
-  if (p.role === "test writer" && p.briefs.length !== 1) throw new Refused("test writer needs exactly one task.json file");
-  if (dedicated) {
-    // Each flag `plan` sees, and whether the caller gave it.
-    const given: Record<string, boolean> = {
-      "--environment cloud": flags.environment !== null, "--readonly": flags.readonly,
-      "--may-spawn": flags.maySpawn, "--subagent-type": flags.subagentType !== null,
-    };
-    for (const flag of dedicated.refuses) if (given[flag]) throw new Refused(`${p.role} refuses ${flag}`);
-  }
-  if (p.role === "test writer" && !p.blind) throw new Refused("test writer needs a prepared task.json");
   if (p.briefs.length === 0) throw new Refused("name at least one brief file: write the brief to a file, then pass its path");
   const depth = Number(self.labels["pstack.depth"] ?? 0);
   if (depth >= MAX_DEPTH) throw new Refused(`you are at depth ${depth} of ${MAX_DEPTH}; subagents stop here. Do the work yourself`);
   if (depth > 0 && self.labels["pstack.may-spawn"] !== "1") throw new Refused("you may not start subagents. Do the work yourself");
   const persona = parsePersona(flags.subagentType);
   const maySpawn = (flags.maySpawn || persona !== null) && !flags.readonly && depth + 1 < MAX_DEPTH;
-  // A dedicated role that always gets a worktree is held to the two checks `--environment cloud` gets.
-  const worktree = flags.environment === "cloud" ? "--environment cloud" : dedicated?.isolate ? `${p.role}` : null;
-  if (worktree && !p.repo) throw new Refused(`${worktree} needs a git repository; run spawn inside one`);
-  if (worktree && p.gitReadonly) throw new Refused(`${worktree} writes .git, which your sandbox keeps read-only${worktree === "--environment cloud" ? ". Leave it out" : ". Run spawn outside the sandbox"}`);
+  if (flags.environment === "cloud" && !p.repo) throw new Refused("--environment cloud needs a git repository; run spawn inside one");
+  if (flags.environment === "cloud" && p.gitReadonly) throw new Refused("--environment cloud writes .git, which your sandbox keeps read-only. Leave it out");
   // Each reaches a git or hc argv as a word of its own, where a leading dash would read as an option.
   for (const [flag, v] of [["--cloud-base-branch", flags.cloudBaseBranch], ["--name", flags.name]] as const)
     if (v?.startsWith("-")) throw new Refused(`${flag} ${v}: a value cannot start with "-"`);
@@ -552,16 +408,15 @@ export function plan(p: PlanInput): readonly Planned[] {
       do name = childName(flags.name ?? p.role, ++k, 1, self.address); while (used.has(name));
       used.add(name);
       const dir = childDir(p.run, name);
-      const isolate = (flags.environment === "cloud" || dedicated?.isolate === true) && p.repo
+      const isolate = flags.environment === "cloud" && p.repo
         ? { ...p.repo, branch: `pstack/${name}`, base: flags.cloudBaseBranch ?? "HEAD" } : null;
-      const blind = p.blind && { ...p.blind, capsule: join(dir, "capsule") as AbsPath };
-      const cwd = blind ? blind.capsule : isolate ? join(isolate.repo, ".pstack", "worktrees", name) as AbsPath : p.cwd;
-      const base = { name, role: p.role, readonly: flags.readonly, maySpawn, dir, cwd, isolate, persona, blind };
+      const cwd = isolate ? join(isolate.repo, ".pstack", "worktrees", name) as AbsPath : p.cwd;
+      const base = { name, readonly: flags.readonly, maySpawn, dir, cwd, isolate, persona };
       out.push({
         brief,
         launch: {
           name, role: p.role, seat, attempt: 1, replaces: null, argv: launchArgv(seat, p.cfg, base, p.grants), dir, cwd, bin: p.bin,
-          readonly: flags.readonly, isolate, persona, blind, maySpawn, depth: depth + 1, lifecycle, parent: self.address,
+          readonly: flags.readonly, isolate, persona, maySpawn, depth: depth + 1, lifecycle, parent: self.address,
         },
       });
     }
@@ -576,15 +431,14 @@ export function respawnLaunch(l: Launch, seat: ResolvedSeat, cfg: Config, run: A
   const name = childName(stem.replace(/-\d+$/, ""), k, l.attempt + 1, l.parent);
   const dir = childDir(run, name);
   const isolate = l.isolate && { ...l.isolate, branch: `pstack/${name}` };
-  const blind = l.blind && { ...l.blind, capsule: join(dir, "capsule") as AbsPath };
-  const cwd = blind ? blind.capsule : isolate ? join(isolate.repo, ".pstack", "worktrees", name) as AbsPath : l.cwd;
-  return { ...l, name, seat, attempt: l.attempt + 1, replaces: l.name, dir, cwd, isolate, blind, argv: launchArgv(seat, cfg, { ...l, name, dir, cwd, isolate, blind }, g) };
+  const cwd = isolate ? join(isolate.repo, ".pstack", "worktrees", name) as AbsPath : l.cwd;
+  return { ...l, name, seat, attempt: l.attempt + 1, replaces: l.name, dir, cwd, isolate, argv: launchArgv(seat, cfg, { ...l, name, dir, cwd, isolate }, g) };
 }
 
 // Side effects.
 
 /** What wait sends when a start-up dialog swallowed the launch task. */
-export const deliverText = (l: Launch) => `Read ${writerBriefPath(l)} in full before anything else, and follow it.`;
+export const deliverText = (l: Launch) => `Read ${briefPath(l.dir)} in full before anything else, and follow it.`;
 
 export type Started = { launch: Launch; started: ChildFiles["started"]; reason: string | null };
 
@@ -614,17 +468,8 @@ export async function spawn(launches: readonly Launch[], tasks: ReadonlyMap<Chil
         await excludePstack(l.isolate.common);
         await git(l.isolate.repo, ["worktree", "add", "-b", l.isolate.branch, l.cwd, l.isolate.base]);
       }
-      let task = tasks.get(l.name) ?? "";
-      if (l.blind) {
-        const inputs = JSON.parse(tasks.get(l.name)!) as CapsuleInputs;
-        await writeJson(join(l.dir, "test-task.json"), inputs);
-        await buildCapsule(l.blind.capsule, inputs);
-        const spec = inputs.files.find((f) => f.kind === "spec")!;
-        task = `Write new test files only under ${JSON.stringify(l.blind.dest)}.\nRead the spec at ${JSON.stringify(spec.path)}.\n`;
-      }
-      const brief = composeBrief(contract, l, pstack, task, approvals);
+      const brief = composeBrief(contract, l, pstack, tasks.get(l.name) ?? "", approvals);
       await writeFile(briefPath(l.dir), brief);
-      if (l.blind) await writeFile(writerBriefPath(l), brief);
       await snapshot(l);
       prepared.push({ l, error: null });
     } catch (e) {
@@ -638,7 +483,7 @@ export async function spawn(launches: readonly Launch[], tasks: ReadonlyMap<Chil
       const r = await hc.launch({
         name: l.name, parent: l.parent, env: launchEnv(l), cwd: l.cwd, command: l.argv,
         labels: { "pstack.dir": l.dir, "pstack.role": l.role, "pstack.seat": seatText(l.seat), "pstack.depth": String(l.depth), "pstack.may-spawn": l.maySpawn ? "1" : "0" },
-        body: "Your brief is the file named below. Read it in full before anything else, and follow it.", task: writerBriefPath(l),
+        body: "Your brief is the file named below. Read it in full before anything else, and follow it.", task: briefPath(l.dir),
       });
       const started = { terminal: r.terminal, sent: r.sent, turn: r.turn };
       await writeJson(join(l.dir, "started.json"), started);
@@ -781,7 +626,6 @@ export async function spawnCommand(flags: SpawnFlags, env: Env, handoff?: SpawnH
   try {
     const role = parseRole(flags.role, port.rf);
     const kind = roleKind(role, port.rf);
-    if (role === "test writer" && flags.briefs.length !== 1) throw new Refused("test writer needs exactly one task.json file");
     if (kind === "chain") throw new Refused(`"${role}" is the fallback chain; wait uses it. Spawn the role the step names, or general`);
     const cwd = parseAbsPath(process.cwd());
     const briefs = flags.briefs.map((b) => parseAbsPath(resolvePath(cwd, b)));
@@ -798,11 +642,7 @@ export async function spawnCommand(flags: SpawnFlags, env: Env, handoff?: SpawnH
     const first = seatsAt();
     const live = await liveOffered(first);
     const seats = live ? seatsAt(live) : first;
-    const repo = flags.environment === "cloud" || role === "test writer" || DEDICATED_ROLES[role]?.isolate
-      ? await gitRepo(cwd)
-      : null;
-    if (role === "test writer" && !repo) throw new Refused("test writer needs a git repository");
-    const blind = role === "test writer" && repo ? await prepareCapsule(repo.repo, parseTestTask(texts[0]!)) : null;
+    const repo = flags.environment === "cloud" ? await gitRepo(cwd) : null;
     const sock = hcSocket(env);
     const grants = { tree: port.pstack, templates: templateDir(env), hcSocket: sock === null ? undefined : parseAbsPath(sock) };
     // A removed child keeps its state dir and a retained one its live name: both stay taken.
@@ -811,7 +651,7 @@ export async function spawnCommand(flags: SpawnFlags, env: Env, handoff?: SpawnH
     // launch before it the name it already claimed.
     const mine = new Set<string>();
     for (let tries = 0; ; tries++) {
-      planned = plan({ self, role, seats, briefs, flags, cfg: port.cfg, run, taken, cwd, repo, bin: port.bin, grants, gitReadonly: insideSandbox(env), blind });
+      planned = plan({ self, role, seats, briefs, flags, cfg: port.cfg, run, taken, cwd, repo, bin: port.bin, grants, gitReadonly: insideSandbox(env) });
       let lost: string | null = null;
       for (const { launch: l } of planned) {
         if (mine.has(l.name)) continue;
@@ -822,7 +662,7 @@ export async function spawnCommand(flags: SpawnFlags, env: Env, handoff?: SpawnH
       if (tries > 8) throw new Error("could not find a free child name");
       taken.add(lost);
     }
-    for (const x of planned) tasks.set(x.launch.name, blind ? JSON.stringify(blind) : texts[briefs.indexOf(x.brief)]!);
+    for (const x of planned) tasks.set(x.launch.name, texts[briefs.indexOf(x.brief)]!);
   } catch (e) {
     if (e instanceof Error && !(e instanceof TypeError)) return { code: 1, text: `pstack-hc spawn: refused: ${e.message.split("\n")[0]}` };
     throw e;

@@ -50,7 +50,6 @@ const dummyLaunch = (dir: AbsPath): Launch => ({
   readonly: false,
   isolate: null,
   persona: null,
-  blind: null,
   maySpawn: false,
   depth: 1,
   lifecycle: "retain",

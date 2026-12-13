@@ -97,7 +97,7 @@ export const agy: CliProfile = {
       ...approvalArgs,
     ];
   },
-  refuse: (o) => o.blind ? "cannot carry a blind test writer: its read confinement is not measured" : null,
+  refuse: () => null,
   parse: (argv) => ({ model: flagValue(argv, ["--model"]), effort: asLevel(flagValue(argv, ["--effort"]), LEVELS) }),
   efforts: () => LEVELS,
   liveEfforts: true,

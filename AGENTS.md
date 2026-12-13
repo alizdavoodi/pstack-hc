@@ -54,10 +54,8 @@ A rule nothing fails on is a wish, so it says so here. Fix an unenforced rule at
 | `port/approvals.md` | the one copy of the standing approval policy, quoted by the spawn block and by `port/contract.md` |
 | `port/manual.mjs` | `fill()`, the placeholder filler both renders of the manual use |
 | `port/contract.md` | the child's contract, filled per launch |
-| `port/agents/`, `port/confine.ts` | the dedicated roles' system prompts and the measured pi file-tool confinement |
 | `src/main.ts` | argv parsing, `COMMANDS`, printing, exit codes |
 | `src/config.ts` | `config.toml` parsing, `locate()` |
-| `src/test-task.ts` | the pure version 1 test-task parser and curated path types |
 | `src/roles.ts` | seat grammar, role kinds, `resolve()` |
 | `src/cli/` | one `CliProfile` per CLI; `index.ts` has `LaunchOptions` and `PROFILES` |
 | `src/hc.ts` | every `hc` call |
@@ -80,7 +78,7 @@ A rule nothing fails on is a wish, so it says so here. Fix an unenforced rule at
 | `{{ping}}` | `PING` from `port/terms.mjs`, the watcher's message; G8 fails when the block does not quote it |
 | `{{approvals}}` | `port/approvals.md`, the standing approval policy; G8 fails when the block does not quote it |
 
-`port/contract.md` is filled by `composeBrief` in `src/child.ts` for every launch. An ordinary child gets the parent's brief after `## Task`. A blind writer gets the destination folder and its spec path there, and its rules are its system prompt.
+`port/contract.md` is filled by `composeBrief` in `src/child.ts` for every launch, with the parent's brief appended after `## Task`.
 
 | Placeholder | Value |
 | --- | --- |
@@ -92,7 +90,7 @@ A rule nothing fails on is a wish, so it says so here. Fix an unenforced rule at
 | `{{max_depth}}` | the nesting cap, 3 |
 | `{{pstack}}` | the absolute path of the generated pstack tree |
 | `{{bin}}` | the absolute path of the parent's `pstack-hc` executable, because a child may not have it on PATH |
-| `{{persona}}` | the absolute path of the child's system-prompt file: a persona's agent file, or a dedicated role's own prompt |
+| `{{persona}}` | the absolute path of the child's persona agent file |
 | `{{cwd}}` | the child's working directory |
 | `{{branch}}` | the worktree branch, `pstack/<child>` |
 | `{{repo}}` | the repository the worktree came from |
@@ -102,15 +100,13 @@ A contract line that starts with a tag is kept only when the tag holds, and the 
 
 | Tag | Holds when |
 | --- | --- |
-| `[persona-unloaded]` | the child has a system-prompt file and its CLI cannot put a file in the system prompt (codex) |
+| `[persona-unloaded]` | the child has a persona and its CLI cannot put a file in the system prompt (codex, agy) |
 | `[poteto-agent]` | the persona is `poteto-agent` |
 | `[isolated]` | the child has its own worktree |
-| `[shared]` | it has no worktree and is not blind |
+| `[shared]` | it has no worktree |
 | `[readonly]` | the child is readonly |
 | `[may-spawn]` | the child may spawn |
 | `[no-spawn]` | it may not |
-| `[blind]` | the child is a confined test writer |
-| `[not-blind]` | the child is not a confined test writer |
 
 ## Tests
 

@@ -17,7 +17,6 @@ export type FakeScript =
   | { m: "error"; msg: string }    // report error with `msg` on the first message
   | { m: "run"; sh: string }       // run `sh` in each turn (write a file, call pstack-hc done), then end the turn
   | { m: "eat"; sh: string }       // a dialog, then swallow the first message, take a turn of its own 7 s later, then as run
-  | { m: "blind" }                // write a test and capsule report, without calling done
   | { m: "die"; msg: string };     // print `msg` and exit before reporting any status
 
 export const FAKE_CLIS = ["claude", "codex", "pi", "omp", "opencode"] as const;

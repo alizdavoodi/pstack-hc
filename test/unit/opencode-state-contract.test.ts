@@ -14,7 +14,7 @@ const opencodeSeat: ResolvedSeat = {
 const options = (patch: Partial<LaunchOptions> = {}): LaunchOptions => ({
   approvals: "auto", readonly: false, maySpawn: false,
   dir: "/state/c1" as AbsPath, cwd: "/repo" as AbsPath, tree: "/nix/tree/pstack" as AbsPath,
-  templates: null, git: null, persona: null, blind: null, piExtensions: [],
+  templates: null, git: null, persona: null,
   ...patch,
 });
 const otherSeats: readonly ResolvedSeat[] = [
@@ -33,7 +33,6 @@ const grants: Grants = {
 const withSocket: Grants = { ...grants, hcSocket: socket };
 const cfg: Config = {
   budget: "large", approvals: "auto", onDone: "retain", onDoneByRole: new Map(), roles: new Map(),
-  blind: { piExtensions: [] },
 };
 const self: HcTerminal = {
   address: "t1s3" as Terminal, name: "main", live: true, status: null, turn: 0,
@@ -48,7 +47,7 @@ const input = (patch: Partial<PlanInput> = {}): PlanInput => ({
   self, role: "general" as RoleName, seats: [opencodeSeat], briefs: ["/b/1.md" as AbsPath],
   flags, cfg, run: "/s/run" as AbsPath, taken: new Set(), cwd: "/repo" as AbsPath,
   repo: { repo: "/repo" as AbsPath, common: "/repo/.git" as AbsPath, signs: false },
-  bin: "/nix/out/bin/pstack-hc" as AbsPath, grants, gitReadonly: false, blind: null,
+  bin: "/nix/out/bin/pstack-hc" as AbsPath, grants, gitReadonly: false,
   ...patch,
 });
 

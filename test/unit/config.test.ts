@@ -98,11 +98,3 @@ describe("config file location", () => {
     await expect(loadConfig({ XDG_CONFIG_HOME: xdg }, rf)).rejects.toThrow(/config\.toml:\nbudget: "tiny"/);
   });
 });
-
-test("blind provider extensions default empty, expand home, and reject invalid config", async () => {
-  expect(parseConfig("", rf).blind.piExtensions).toEqual([]);
-  const c = parseConfig('[blind]\npi_extensions = ["~/provider.ts", "/trusted/provider.ts"]', rf);
-  expect(c.blind.piExtensions.map(String)).toEqual([join((await import("node:os")).homedir(), "provider.ts"), "/trusted/provider.ts"]);
-  for (const s of ['pi_extensions = "x"', 'pi_extensions = ["relative.ts"]', 'pi_extensions = [1]', 'unknown = true'])
-    expect(() => parseConfig(`[blind]\n${s}`, rf)).toThrow();
-});

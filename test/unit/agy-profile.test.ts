@@ -11,7 +11,7 @@ const LEVELS: readonly Level[] = ["low", "medium", "high", "xhigh", "max"];
 const options = (overrides: Partial<LaunchOptions> = {}): LaunchOptions => ({
   approvals: "auto", readonly: false, maySpawn: false,
   dir: "/state/c1" as AbsPath, cwd: "/repo" as AbsPath, tree: "/nix/tree/pstack" as AbsPath,
-  templates: null, git: null, persona: null, blind: null, piExtensions: [],
+  templates: null, git: null, persona: null,
   ...overrides,
 });
 const seat = (model: string | null, effort: Level | null): ResolvedSeat => ({
@@ -235,14 +235,11 @@ describe("agy launch argv", () => {
   });
 });
 
-describe("agy blind-writer refusal", () => {
-  test("refuses only blind writers", () => {
+describe("agy refusal", () => {
+  test("never refuses launches", () => {
     expect(agy.refuse(options())).toBeNull();
     expect(agy.refuse(options({ readonly: true }))).toBeNull();
     expect(agy.refuse(options({ approvals: "full" }))).toBeNull();
-    expect(agy.refuse(options({ blind: { capsule: "/capsule" as AbsPath } }))).toBe(
-      "cannot carry a blind test writer: its read confinement is not measured",
-    );
   });
 });
 

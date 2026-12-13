@@ -12,9 +12,7 @@ import { pi } from "./pi.ts";
 export type LaunchOptions = {
   approvals: Config["approvals"]; readonly: boolean; maySpawn: boolean; dir: AbsPath; cwd: AbsPath; tree: AbsPath;
   templates: AbsPath | null; git: { common: AbsPath; gitdir: AbsPath; signs: boolean } | null;
-  persona: AbsPath | null; // the child's system-prompt file, a persona's agent file or a dedicated role's prompt, for a profile that `carriesPersona`
-  blind: { capsule: AbsPath } | null;
-  piExtensions: readonly AbsPath[];
+  persona: AbsPath | null; // the child's persona agent file, for a profile that `carriesPersona`
   // The hc core's socket, for a launch that moves XDG_STATE_HOME: the child's `hc` then still reaches this core.
   hcSocket?: AbsPath;
 };
