@@ -1,4 +1,4 @@
-import { existsSync, lstatSync, mkdirSync, readdirSync, readlinkSync, renameSync, symlinkSync, unlinkSync } from "node:fs";
+import { accessSync, constants, existsSync, lstatSync, mkdirSync, readdirSync, readlinkSync, renameSync, symlinkSync, unlinkSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { onPath, PROFILES } from "./cli/index.ts";
 import { locate, type Env, type Outcome } from "./config.ts";
@@ -34,7 +34,16 @@ export function linkSkills(env: Env, cli: CliName | null, excluded: ReadonlySet<
   const lines: string[] = [];
   for (const folder of new Set(profiles.map((p) => p.skills[0]!))) {
     if (remove && !existsSync(folder)) continue;
-    if (!remove) mkdirSync(folder, { recursive: true });
+    try {
+      if (!remove) mkdirSync(folder, { recursive: true });
+      accessSync(folder, constants.W_OK);
+    } catch (e) {
+      if (["EROFS", "EACCES", "EPERM"].includes((e as NodeJS.ErrnoException).code ?? "")) {
+        lines.push(`skipped ${folder}: read-only or not writable (managed by Nix or Home Manager?)`);
+        continue;
+      }
+      throw e;
+    }
     let linked = 0, removed = 0, unchanged = 0;
     for (const name of new Set([...readdirSync(folder), ...wanted])) {
       const path = join(folder, name);

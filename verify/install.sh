@@ -26,7 +26,13 @@ printf '%s\n' '#!/bin/bash' 'base=https://github.com/alizdavoodi/pstack-hc/relea
   'exec "$REAL_CURL" --proto =file "${args[@]}"' > "$scratch/bin/curl"
 printf '#!/bin/sh\nexit 0\n' > "$scratch/bin/claude"
 chmod +x "$scratch/bin/"*
-export PATH="$scratch/bin:/usr/bin:/bin"
+# Build a Bun-free system PATH from the host's own tools so this script works on macOS, glibc Linux, and NixOS alike.
+mkdir -p "$scratch/sysbin"
+for tool in sh bash uname rm mv cp mkdir ln cat grep sed awk tar gzip gunzip find mktemp sha256sum shasum readlink ldd head tail wc env chmod dirname basename sysctl; do
+  loc=$(command -v "$tool" 2>/dev/null || true)
+  [ -n "$loc" ] && ln -sf "$loc" "$scratch/sysbin/$tool"
+done
+export PATH="$scratch/bin:$scratch/sysbin"
 ! command -v bun || { echo 'smoke-test PATH must not contain bun' >&2; exit 1; }
 
 # 1. Fresh install via latest + Homebrew-style symlink invocation + prefix with spaces & ampersand.

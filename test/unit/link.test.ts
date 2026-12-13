@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -65,4 +65,31 @@ test("link reconciles selected skills without taking over other files or link ma
     expect(readlinkSync(path("foreign"))).toBe(join(home, "managed"));
     expect(readlinkSync(path("dangling"))).toBe("/missing");
   } finally { rmSync(home, { recursive: true, force: true }); }
+});
+
+test("link skips a read-only skill folder with a clear note instead of failing with EROFS/EACCES", () => {
+  const home = mkdtempSync(join(tmpdir(), "pstack-hc-link-ro-"));
+  const tree = join(home, "prefix/share/pstack-hc");
+  const src = join(tree, "pstack/skills");
+  const roFolder = join(home, ".claude/skills");
+  const bin = join(home, "bin");
+  mkdirSync(join(src, "fresh"), { recursive: true });
+  writeFileSync(join(src, "fresh/SKILL.md"), "# fresh\n");
+  mkdirSync(roFolder, { recursive: true });
+  mkdirSync(bin);
+  writeFileSync(join(bin, "claude"), "", { mode: 0o755 });
+  writeFileSync(join(bin, "codex"), "", { mode: 0o755 });
+  chmodSync(roFolder, 0o555);
+  try {
+    const p = Bun.spawnSync([process.execPath, join(import.meta.dir, "../../src/main.ts"), "link"], {
+      env: { HOME: home, PATH: bin, PSTACK_HC_TREE: tree },
+    });
+    expect(p.exitCode, p.stderr.toString()).toBe(0);
+    const out = p.stdout.toString();
+    expect(out).toContain(`skipped ${roFolder}: read-only or not writable`);
+    expect(readlinkSync(join(home, ".codex/skills/fresh"))).toBe(join(src, "fresh"));
+  } finally {
+    chmodSync(roFolder, 0o755);
+    rmSync(home, { recursive: true, force: true });
+  }
 });
