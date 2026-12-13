@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { closeSync, constants, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Refused, blockedRows, childName, claim, composeBrief, done, launchEnv, listChildren, plan, readChildFiles, respawnLaunch, startingRows, writeMarker } from "../../src/child.ts";
@@ -263,5 +263,78 @@ test("a name whose child dir already holds files is taken, so a claim never reus
     expect(await listChildren(run)).toEqual([fresh.name]);
   } finally {
     rmSync(run, { recursive: true, force: true });
+  }
+});
+
+test("a machine-qualified or long parent address still gives a valid child name, and local names stay as they were", () => {
+  expect(childName("general", 1, 1, "t1s3" as Terminal) as string).toBe("general-1-t1s3");
+  expect(childName("general", 1, 1, "t9z9z9z9z9z9z9z9" as Terminal) as string, "16 characters is still verbatim").toBe("general-1-t9z9z9z9z9z9z9z9");
+  const long = `t${"4".repeat(34)}` as Terminal;
+  for (const parent of ["vmx-abc/t1", "vmx-xyz/t1", "ip-192-168-1-11/t4vd", "Host_A/T1", long] as Terminal[]) {
+    const name = childName("general", 1, 1, parent);
+    expect(name.length, parent).toBeLessThanOrEqual(32);
+    expect(name as string, parent).toMatch(/^general-1-[a-z0-9][a-z0-9-]*$/);
+    expect(childName("general", 1, 1, parent), "the same parent gives the same name").toBe(name);
+  }
+  expect(childName("general", 1, 1, "vmx-abc/t1" as Terminal), "two machines' t1 give two names").not.toBe(childName("general", 1, 1, "vmx-xyz/t1" as Terminal));
+});
+
+test("a child of a machine-qualified or long parent respawns as r1, then r2, under the same tag", () => {
+  for (const address of ["vmx-r3gsqprn/t1", "ip-192-168-1-11/t4vd", `t${"4".repeat(34)}`]) {
+    const first = one({ self: { ...self(), address: address as Terminal } });
+    const tag = first.name.slice("general-1-".length);
+    const r1 = respawnLaunch(first, codex, cfg, "/s/run" as AbsPath, grants);
+    expect(r1.name as string, address).toBe(`general-1r1-${tag}`);
+    expect(respawnLaunch(r1, codex, cfg, "/s/run" as AbsPath, grants).name as string, address).toBe(`general-1r2-${tag}`);
+  }
+});
+
+test("a child dir holding corrupt, non-canonical, directory or FIFO state files reads as the healthy files it also holds", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "corrupt-")) as AbsPath;
+  const fifos: string[] = [];
+  const fifo = (name: string) => {
+    const path = join(dir, name);
+    expect(Bun.spawnSync(["mkfifo", path]).exitCode).toBe(0);
+    fifos.push(path);
+  };
+  try {
+    writeFileSync(join(dir, "done-1.json"), JSON.stringify({ round: 1, verdict: "PASS", ms: 0 }));
+    mkdirSync(join(dir, "done-2.json"));
+    fifo("done-3.json");
+    writeFileSync(join(dir, "done-4.json"), "{not json");
+    writeFileSync(join(dir, "done-5.json"), "[]");
+    for (const n of ["done-0.json", "done-01.json", "done-007.json", "done-1e21.json", "done-1000000000000000000000.json"])
+      writeFileSync(join(dir, n), JSON.stringify({ round: 9, verdict: "FAIL", ms: 0 }));
+    writeFileSync(join(dir, "collected-01.json"), "{}");
+    writeFileSync(join(dir, "started.json"), JSON.stringify({ terminal: "../x y", sent: "yes", turn: "1" }));
+    writeFileSync(join(dir, "replaced.json"), JSON.stringify({ s: "done", end: 1 }));
+    mkdirSync(join(dir, "launch-failed"));
+    writeFileSync(join(dir, "nudged-2"), "NaN");
+    fifo("respawned-as");
+    const f = await readChildFiles(dir);
+    expect(f).toMatchObject({ doneRounds: 1, collectedRounds: 0, lastVerdict: "PASS", started: null, replaced: null, launchFailed: null, nudgedTurn: null, respawnedAs: null });
+
+    writeFileSync(join(dir, "report.md"), "answer\n");
+    utimesSync(join(dir, "report.md"), Date.now() / 1000 + 60, Date.now() / 1000 + 60);
+    expect((await done({ status: "DONE" }, { PSTACK_HC_DIR: dir })).code, "done skips every taken round").toBe(0);
+    expect((await readChildFiles(dir)).doneRounds).toBe(6);
+  } finally {
+    // A reader blocked on a FIFO is released by a writer, so a failing run cannot hang the test process.
+    for (const p of fifos) try { closeSync(openSync(p, constants.O_WRONLY | constants.O_NONBLOCK)); } catch { /* no reader */ }
+    rmSync(dir, { recursive: true, force: true });
+  }
+}, 5_000);
+
+test("well-formed started.json and replaced.json are read as written", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "wellformed-")) as AbsPath;
+  try {
+    const started = { terminal: "vmx-abc/t1", sent: null, turn: 3 };
+    const replaced = { s: { s: "working" }, end: "respawned", failed: false, skipped: ["x"], tail: "screen" };
+    writeFileSync(join(dir, "started.json"), JSON.stringify(started));
+    writeFileSync(join(dir, "replaced.json"), JSON.stringify(replaced));
+    writeFileSync(join(dir, "nudged-1"), "-1");
+    expect(await readChildFiles(dir)).toMatchObject({ started, replaced, nudgedTurn: -1 });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });

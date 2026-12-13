@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdirSync, readdirSync } from "node:fs";
+import { mkdirSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { HcError, NotInHc, hc, parseTerminal } from "../../src/hc.ts";
 import type { AbsPath } from "../../src/config.ts";
@@ -100,4 +100,36 @@ test("self is the test terminal inside the core, and NotInHc outside it", async 
   } finally {
     process.env.HC_TERMINAL_ID = id;
   }
+}, 60_000);
+
+test("a daemon is the given parent's child, not the caller's", async () => {
+  const other = await hc.daemon({ name: "daemon-parent", labels: {}, env: {}, command: ["sleep", "600"] });
+  const d = await hc.daemon({ name: "daemon-child", labels: {}, env: {}, command: ["sleep", "600"], parent: other });
+  expect((await hc.get(d))?.parent).toBe(other);
+  await hc.end(d);
+  await hc.end(other);
+}, 60_000);
+
+test("a launch whose template someone else removed after hc read it still returns its terminal", async () => {
+  const o = child();
+  core().fakeIn(o.dir, { m: "nostatus" });
+  const launching = hc.launch(o);
+  for (let i = 0; i < 100 && !(await hc.get(o.name)); i++) await Bun.sleep(50);
+  expect(await hc.get(o.name), "hc made the terminal, so it read the template").not.toBeNull();
+  for (const f of leftoverTemplates()) rmSync(join(core().templates, f), { force: true });
+  const r = await launching;
+  expect(r.terminal).toBe((await hc.get(o.name))!.address);
+  await hc.end(r.terminal);
+}, 60_000);
+
+test("two launches under one child name never run each other's launch line or fail on each other's template", async () => {
+  const a = child(["claude", "--model", "a"]);
+  const b = { ...child(["codex", "--model", "b"]), name: a.name };
+  const results = await Promise.allSettled([hc.launch(a), hc.launch(b)]);
+  const won = results.flatMap((r, i) => (r.status === "fulfilled" ? [{ r: r.value, o: [a, b][i]! }] : []));
+  expect(won.length, "one of them gets the name").toBeGreaterThan(0);
+  for (const { r, o } of won) expect((await hc.get(r.terminal))?.argv.at(-1), "each terminal runs its own launch line").toContain(o.command.join(" "));
+  for (const r of results) if (r.status === "rejected") expect(r.reason, "a loser fails in hc, not on a missing template").toBeInstanceOf(HcError);
+  expect(leftoverTemplates()).toEqual([]);
+  for (const { r } of won) await hc.end(r.terminal);
 }, 60_000);

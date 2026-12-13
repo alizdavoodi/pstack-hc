@@ -392,3 +392,45 @@ test("a wait too near its cap for a launch leaves respawns due, and a wait with 
     hc.launch = launch;
   }
 }, 90_000);
+
+test("wait names its own terminal to hc wait rather than leave hc to infer it", async () => {
+  const name = `of-1-${core().parent}`;
+  core().fakeIn(await dirOf(name), { m: "run", sh: "sleep 30" });
+  await spawnOne("general", "of");
+  const block = hc.waitChildren;
+  const asked: (Terminal | undefined)[] = [];
+  try {
+    hc.waitChildren = (s, of, signal) => (asked.push(of), block(s, of, signal));
+    await waitFor([name], 2);
+  } finally {
+    hc.waitChildren = block;
+  }
+  expect(asked.length, "wait blocked at least once").toBeGreaterThan(0);
+  expect(asked).toEqual(asked.map(() => core().parent));
+  await hc.end(await terminalOf(name));
+}, 60_000);
+
+const hides = [
+  { name: "hideau", how: "marks its edit assume-unchanged", sh: "git update-index --assume-unchanged tracked.txt && echo y >> tracked.txt", changed: true },
+  { name: "hidesw", how: "marks its edit skip-worktree", sh: "git update-index --skip-worktree tracked.txt && echo y >> tracked.txt", changed: true },
+  { name: "nogit", how: "removes .git", sh: "rm -rf .git", changed: false },
+];
+for (const c of hides) test(`a readonly child that ${c.how} is collected with a warning`, async () => {
+  const repo = join(core().root, `${c.name}-repo`);
+  mkdirSync(repo);
+  writeFileSync(join(repo, "tracked.txt"), "x\n");
+  for (const a of [["init", "-q"], ["add", "tracked.txt"], ["-c", "user.email=t@t", "-c", "user.name=t", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "base"]])
+    expect(Bun.spawnSync(["git", ...a], { cwd: repo }).exitCode).toBe(0);
+  process.chdir(repo);
+  try {
+    core().fakeIn(await dirOf(`${c.name}-1-${core().parent}`), { m: "run", sh: `${c.sh}; ${(FINISH as { sh: string }).sh}` });
+    const kid = await spawnOne("general", c.name, { readonly: true });
+    const out = await waitFor([kid], 40);
+    expect(out.text).toMatch(new RegExp(`^${kid}\\s+done DONE`, "m"));
+    expect(out.text).toContain(c.changed
+      ? `  warning: ${kid} was spawned readonly, but files under ${repo} changed since it started. Check \`git status\` there before you rely on them.`
+      : `  warning: ${kid} was spawned readonly, but ${repo} could no longer be verified with git. Check it before you rely on it.`);
+  } finally {
+    process.chdir(core().root);
+  }
+}, 90_000);

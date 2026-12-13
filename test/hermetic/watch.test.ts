@@ -1,8 +1,9 @@
 import { afterEach, beforeAll, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readdirSync } from "node:fs";
+import { closeSync, constants, existsSync, mkdirSync, openSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { childDir, parseChildName, runDir, spawnCommand } from "../../src/child.ts";
 import { hc, parseTerminal } from "../../src/hc.ts";
+import type { AbsPath } from "../../src/config.ts";
 import type { HcTerminal, Terminal } from "../../src/hc.ts";
 import { NUDGE } from "../../src/observe.ts";
 import { CHECK_IN_S, collectCommand, handoff, wait, watchLabels } from "../../src/wait.ts";
@@ -46,7 +47,11 @@ async function startMain(turn: FakeScript = { m: "ok" }): Promise<Main> {
   expect(r.code, r.out).toBe(0);
   const t = parseTerminal((JSON.parse(r.out) as { address: string }).address);
   mains.push(t);
-  await until(async () => (await hc.get(t))?.status?.state === "idle", "the main agent to report idle");
+  await until(async () => {
+    const state = (await hc.get(t))?.status?.state;
+    if (state === "blocked") hcCli(["keys", t, "enter"]);
+    return state === "idle" || turn.m === "nostatus";
+  }, "the main agent to report idle");
   const term = async () => (await hc.get(t))!;
   const run = runDir(process.env, await term());
   return {
@@ -370,4 +375,53 @@ test("collect shows what a permission prompt asks and the hc keys that answer it
   expect(got.text).toContain(`  next: inspect with \`hc read --lines 30 ${t}\`; if it shows an approval prompt, approve this command once with \`hc keys ${t} enter\` unless clearly harmful or destructive (otherwise tell the user and run \`herdr-app do agent.focus --terminal ${t}\`), then re-read with \`hc read --lines 30 ${t}\` to catch follow-up dialogs.`);
   expect(hcCli(["keys", t, "enter"]).code, "the printed command answers the prompt").toBe(0);
   await until(() => core().log(t).includes("permission answered"), "the fake to take the answer");
+}, 90_000);
+
+test("a watcher started for a main agent is that agent's child even when the caller's terminal is another", async () => {
+  const m = await startMain();
+  const env = process.env;
+  const h = await handoff("spawn", await m.term(), env.PSTACK_HC_BIN as AbsPath, env);
+  expect(h.ping).toBe(true);
+  const [w] = await watchers(m);
+  expect(w?.parent).toBe(m.t);
+}, 60_000);
+
+test("a ping the main agent swallows is sent again once its turn moves on", async () => {
+  const m = await startMain({ m: "eat", sh: "true" });
+  const [kid] = await spawnAs(m, "eaten", 1, FINISH);
+  await startWatcher(m);
+  await until(() => core().log(m.t).includes(`eaten: ${PING}`), "the main agent to swallow the ping");
+  await until(() => m.pings() > 0, "the ping again after the main agent's own turn", 40);
+  await until(() => told(m.dirOf(kid!)).length > 0, "the told marker");
+  await Bun.sleep(4_000);
+  expect(m.pings(), "one ping once a turn takes it").toBe(1);
+}, 120_000);
+
+test("a ping to a main agent that never starts a turn is typed once, not every poll", async () => {
+  const m = await startMain({ m: "nostatus" });
+  await spawnAs(m, "mute", 1, FINISH);
+  await startWatcher(m);
+  await until(() => m.pings() > 0, "the first ping");
+  await Bun.sleep(15_000);
+  expect(m.pings()).toBe(1);
+}, 90_000);
+
+test("collect reports a healthy child beside one whose state dir holds corrupt, FIFO and directory files", async () => {
+  const m = await startMain();
+  const [bad, good] = (await spawnAs(m, "mix", 2, FINISH)) as [string, string];
+  await until(() => [bad, good].every((k) => existsSync(join(m.dirOf(k), "done-1.json"))), "both done markers");
+  const dir = m.dirOf(bad);
+  const fifos = ["done-3.json", "respawned-as"].map((f) => join(dir, f));
+  for (const f of fifos) expect(Bun.spawnSync(["mkfifo", f]).exitCode).toBe(0);
+  mkdirSync(join(dir, "done-2.json"));
+  mkdirSync(join(dir, "launch-failed"));
+  writeFileSync(join(dir, "done-01.json"), "{}");
+  writeFileSync(join(dir, "done-1000000000000000000000.json"), "{}");
+  writeFileSync(join(dir, "started.json"), "{");
+  try {
+    const out = await Promise.race([collect(m), Bun.sleep(20_000).then(() => { throw new Error("collect hung on a child's state files"); })]);
+    expect(out.text).toMatch(new RegExp(`^${good}\\s+done DONE\\s+0m\\s+report=${m.dirOf(good)}/report.md`, "m"));
+  } finally {
+    for (const f of fifos) try { closeSync(openSync(f, constants.O_WRONLY | constants.O_NONBLOCK)); } catch { /* no reader */ }
+  }
 }, 90_000);
