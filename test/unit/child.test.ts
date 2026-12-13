@@ -1,9 +1,9 @@
 import { expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Refused, blockedRows, childName, composeBrief, done, launchEnv, plan, readChildFiles, respawnLaunch, startingRows, writeMarker } from "../../src/child.ts";
-import type { Launch, PlanInput, SpawnFlags } from "../../src/child.ts";
+import { Refused, blockedRows, childName, claim, composeBrief, done, launchEnv, listChildren, plan, readChildFiles, respawnLaunch, startingRows, writeMarker } from "../../src/child.ts";
+import type { ChildName, Launch, PlanInput, SpawnFlags } from "../../src/child.ts";
 import { PROFILES, type CliProfile } from "../../src/cli/index.ts";
 import type { AbsPath, Config } from "../../src/config.ts";
 import type { HcTerminal, Terminal } from "../../src/hc.ts";
@@ -233,4 +233,34 @@ test("done refuses the last round's report until this round's answer is written"
   writeFileSync(report, "round 2 answer\n");
   expect(await done({ status: "PASS" }, env)).toEqual({ code: 0, text: "done: round 2, PASS. End your turn now." });
   rmSync(dir, { recursive: true, force: true });
+});
+
+test("a respawned-as marker that names no child is ignored, so a child cannot point its parent at a path it chose", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "respawned-as-")) as AbsPath;
+  try {
+    for (const forged of ["../elsewhere", "kid/../../elsewhere", "/abs/path"]) {
+      writeFileSync(join(dir, "respawned-as"), forged);
+      expect((await readChildFiles(dir)).respawnedAs, forged).toBeNull();
+    }
+    writeFileSync(join(dir, "respawned-as"), "general-1r1-t1s3");
+    expect((await readChildFiles(dir)).respawnedAs).toBe("general-1r1-t1s3" as ChildName);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a name whose child dir already holds files is taken, so a claim never reuses an earlier child's markers", async () => {
+  const run = mkdtempSync(join(tmpdir(), "claim-")) as AbsPath;
+  try {
+    const l = one({ run });
+    mkdirSync(l.dir, { recursive: true });
+    writeFileSync(join(l.dir, "done-1.json"), JSON.stringify({ round: 1, verdict: "DONE", ms: 0 }));
+    expect(await claim(run, l)).toBe(false);
+    expect(await listChildren(run)).toEqual([]);
+    const fresh = one({ run, taken: new Set([l.name]) });
+    expect(await claim(run, fresh)).toBe(true);
+    expect(await listChildren(run)).toEqual([fresh.name]);
+  } finally {
+    rmSync(run, { recursive: true, force: true });
+  }
 });

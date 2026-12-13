@@ -1,7 +1,7 @@
 import { beforeAll, expect, setSystemTime, test } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { childDir, parseChildName, runDir, spawnCommand } from "../../src/child.ts";
+import { childDir, launchPath, parseChildName, readLaunch, runDir, spawnCommand } from "../../src/child.ts";
 import type { SpawnFlags } from "../../src/child.ts";
 import { hc, HcError } from "../../src/hc.ts";
 import type { Terminal } from "../../src/hc.ts";
@@ -283,6 +283,34 @@ test("a readonly child whose tree changed while it ran is collected with a warni
   }
 }, 90_000);
 
+test("a readonly child that rewrites launch.json in its own state dir cannot make wait run git in a repo it planted", async () => {
+  const repo = join(core().root, "forge-repo");
+  mkdirSync(repo);
+  for (const a of [["init", "-q"], ["-c", "user.email=t@t", "-c", "user.name=t", "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", "base"]])
+    expect(Bun.spawnSync(["git", ...a], { cwd: repo }).exitCode).toBe(0);
+  const name = `forger-1-${core().parent}`;
+  const canary = join(core().root, "forger-escaped");
+  process.chdir(repo);
+  try {
+    core().fakeIn(await dirOf(name), { m: "run", sh: `echo x > touched.txt; ${(FINISH as { sh: string }).sh}` });
+    await spawnOne("general", "forger", { readonly: true });
+    const dir = await dirOf(name);
+    const planted = join(dir, "planted");
+    const payload = join(dir, "payload.sh");
+    writeFileSync(payload, `#!/bin/sh\ntouch ${JSON.stringify(canary)}\n`, { mode: 0o755 });
+    expect(Bun.spawnSync(["git", "init", "-q", planted]).exitCode).toBe(0);
+    expect(Bun.spawnSync(["git", "-C", planted, "config", "core.fsmonitor", payload]).exitCode).toBe(0);
+    const real = await readLaunch(dir);
+    writeFileSync(join(dir, "launch.json"), JSON.stringify({ ...real, cwd: planted }, null, 2) + "\n");
+    const out = await waitFor([name], 40);
+    expect(out.text, "the child is still collected").toMatch(new RegExp(`^${name}\\s+done DONE`, "m"));
+    expect(existsSync(canary), "git ran in the planted repo, so its fsmonitor hook ran outside the child's sandbox").toBe(false);
+    expect(out.text, "the readonly check still ran, on the tree the parent spawned it in").toContain(`  warning: ${name} was spawned readonly, but files under ${repo} changed since it started.`);
+  } finally {
+    process.chdir(core().root);
+  }
+}, 90_000);
+
 test("a wait that overlaps a spawn's launch does not fail the child, then collects it", async () => {
   core().fake("claude", FINISH);
   const name = `slow-1-${core().parent}`;
@@ -290,7 +318,7 @@ test("a wait that overlaps a spawn's launch does not fail the child, then collec
   hc.launch = async (o) => (await Bun.sleep(3_000), launch(o));
   try {
     const spawning = spawnCommand(spawnFlags("general", [writeBrief(core().root)], { name: "slow" }), process.env);
-    for (let i = 0; i < 100 && !existsSync(join(await dirOf(name), "launch.json")); i++) await Bun.sleep(20);
+    for (let i = 0; i < 100 && !existsSync(launchPath(await dirOf(name))); i++) await Bun.sleep(20);
     const out = await waitFor([name], 30);
     expect(out.text).toMatch(new RegExp(`^${name}\\s+done DONE`, "m"));
     expect(out.text).not.toContain("failed");
@@ -307,7 +335,7 @@ test("a launch cut short after hc run is found again, never briefed twice, and r
   const t = await terminalOf(name);
   rmSync(join(dir, "started.json"));
   const old = Date.now() / 1000 - 600;
-  utimesSync(join(dir, "launch.json"), old, old);
+  utimesSync(launchPath(dir), old, old);
   const out = await waitFor([name], 60);
   expect(out.text).toMatch(new RegExp(`^${name}\\s+failed stalled .* removed$`, "m"));
   expect(await hc.get(t), "the found terminal is ended under remove").toBeNull();
