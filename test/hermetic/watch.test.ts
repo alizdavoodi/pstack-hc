@@ -2,6 +2,7 @@ import { afterEach, beforeAll, expect, test } from "bun:test";
 import { closeSync, constants, existsSync, mkdirSync, openSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { childDir, parseChildName, runDir, spawnCommand } from "../../src/child.ts";
+import type { AbsPath } from "../../src/config.ts";
 import { hc, parseTerminal } from "../../src/hc.ts";
 import type { AbsPath } from "../../src/config.ts";
 import type { HcTerminal, Terminal } from "../../src/hc.ts";
@@ -425,3 +426,30 @@ test("collect reports a healthy child beside one whose state dir holds corrupt, 
     for (const f of fifos) try { closeSync(openSync(f, constants.O_WRONLY | constants.O_NONBLOCK)); } catch { /* no reader */ }
   }
 }, 90_000);
+
+test("handoff from a machine-qualified or long parent address adopts and starts a watcher with a valid hc name", async () => {
+  const m = await startMain();
+  const base = await m.term();
+  const seenNames: string[] = [];
+  const origDaemon = hc.daemon;
+  hc.daemon = async (o) => {
+    seenNames.push(o.name);
+    const t = await origDaemon({ ...o, parent: m.t, command: ["sleep", "30"] });
+    mains.push(t);
+    return t;
+  };
+  try {
+    for (const address of ["vmx-abc/t1", `t${"4".repeat(25)}`] as Terminal[]) {
+      const fakeSelf: HcTerminal = { ...base, address, session: process.pid };
+      const h = await handoff("spawn", fakeSelf, process.env.PSTACK_HC_BIN! as AbsPath, process.env);
+      expect(h.ping, address).toBe(true);
+    }
+  } finally {
+    hc.daemon = origDaemon;
+  }
+  expect(seenNames).toHaveLength(2);
+  for (const n of seenNames) {
+    expect(n).toMatch(/^pstack-watch-[a-z0-9-]+$/);
+    expect(n.length).toBeLessThanOrEqual(32);
+  }
+}, 60_000);

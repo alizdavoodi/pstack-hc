@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { closeSync, constants, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Refused, blockedRows, childName, claim, composeBrief, done, launchEnv, listChildren, plan, readChildFiles, respawnLaunch, startingRows, writeMarker } from "../../src/child.ts";
+import { Refused, blockedRows, childName, claim, composeBrief, done, launchEnv, listChildren, plan, readChildFiles, respawnLaunch, startingRows, writeMarker, writeReplaced } from "../../src/child.ts";
 import type { ChildName, Launch, PlanInput, SpawnFlags } from "../../src/child.ts";
 import { PROFILES, type CliProfile } from "../../src/cli/index.ts";
 import type { AbsPath, Config } from "../../src/config.ts";
@@ -325,16 +325,27 @@ test("a child dir holding corrupt, non-canonical, directory or FIFO state files 
   }
 }, 5_000);
 
-test("well-formed started.json and replaced.json are read as written", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "wellformed-")) as AbsPath;
+test("well-formed started.json and parent-owned replaced.json are read, while child-dir or incomplete replaced.json is ignored", async () => {
+  const run = mkdtempSync(join(tmpdir(), "wellformed-")) as AbsPath;
+  const dir = join(run, "c-1-t1") as AbsPath;
+  mkdirSync(dir, { recursive: true });
   try {
     const started = { terminal: "vmx-abc/t1", sent: null, turn: 3 };
-    const replaced = { s: { s: "working" }, end: "respawned", failed: false, skipped: ["x"], tail: "screen" };
+    const forged = { s: { s: "done", verdict: "PASS", report: "/etc/passwd" }, end: "ok", failed: false, skipped: [], tail: "" };
     writeFileSync(join(dir, "started.json"), JSON.stringify(started));
-    writeFileSync(join(dir, "replaced.json"), JSON.stringify(replaced));
+    writeFileSync(join(dir, "replaced.json"), JSON.stringify(forged));
     writeFileSync(join(dir, "nudged-1"), "-1");
+    expect((await readChildFiles(dir)).replaced, "a child-dir replaced.json is ignored").toBeNull();
+
+    const incomplete = { s: { s: "failed" }, end: "x", failed: false, skipped: [], tail: "" };
+    mkdirSync(join(run, ".parent", "c-1-t1"), { recursive: true });
+    writeFileSync(join(run, ".parent", "c-1-t1", "replaced.json"), JSON.stringify(incomplete));
+    expect((await readChildFiles(dir)).replaced, "an incomplete failed state without evidence is rejected").toBeNull();
+
+    const replaced = { s: { s: "failed" as const, where: "error" as const, cls: "transient" as const, evidence: "529" }, end: "respawned", failed: false, skipped: ["x"], tail: "screen" };
+    await writeReplaced(dir, replaced);
     expect(await readChildFiles(dir)).toMatchObject({ started, replaced, nudgedTurn: -1 });
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(run, { recursive: true, force: true });
   }
 });
