@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Refused, blockedRows, childName, composeBrief, done, launchEnv, plan, readChildFiles, respawnLaunch, startingRows, systemPrompt, writeMarker } from "../../src/child.ts";
-import type { Launch, PlanInput, SpawnFlags } from "../../src/child.ts";
+import type { ChildName, Launch, PlanInput, SpawnFlags } from "../../src/child.ts";
 import { PROFILES, type CliProfile } from "../../src/cli/index.ts";
 import type { AbsPath, Config } from "../../src/config.ts";
 import type { HcTerminal, Terminal } from "../../src/hc.ts";
@@ -389,4 +389,18 @@ test("a later blind round needs a report written after the last collected round"
     const next = await completeBlind(l, ended, await readChildFiles(l.dir));
     expect([next.doneRounds, next.collectedRounds]).toEqual([2, 1]);
   } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test("a respawned-as marker that names no child is ignored, so a child cannot point its parent at a path it chose", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "respawned-as-")) as AbsPath;
+  try {
+    for (const forged of ["../elsewhere", "kid/../../elsewhere", "/abs/path"]) {
+      writeFileSync(join(dir, "respawned-as"), forged);
+      expect((await readChildFiles(dir)).respawnedAs, forged).toBeNull();
+    }
+    writeFileSync(join(dir, "respawned-as"), "general-1r1-t1s3");
+    expect((await readChildFiles(dir)).respawnedAs).toBe("general-1r1-t1s3" as ChildName);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

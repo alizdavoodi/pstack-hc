@@ -1,7 +1,7 @@
 import { beforeAll, expect, setSystemTime, test } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { childDir, parseChildName, runDir, spawnCommand } from "../../src/child.ts";
+import { childDir, parseChildName, readLaunch, runDir, spawnCommand } from "../../src/child.ts";
 import type { SpawnFlags } from "../../src/child.ts";
 import { hc, HcError } from "../../src/hc.ts";
 import type { Terminal } from "../../src/hc.ts";
@@ -278,6 +278,34 @@ test("a readonly child whose tree changed while it ran is collected with a warni
     expect(out.text).toMatch(new RegExp(`^${reader}\\s+done DONE`, "m"));
     expect(out.text).not.toContain("warning:");
     expect(Bun.spawnSync(["git", "status", "--porcelain"], { cwd: repo }).stdout.toString(), "the snapshot leaves the real index alone").toBe("?? dirty.txt\n?? touched.txt\n");
+  } finally {
+    process.chdir(core().root);
+  }
+}, 90_000);
+
+test("a readonly child that rewrites launch.json in its own state dir cannot make wait run git in a repo it planted", async () => {
+  const repo = join(core().root, "forge-repo");
+  mkdirSync(repo);
+  for (const a of [["init", "-q"], ["-c", "user.email=t@t", "-c", "user.name=t", "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", "base"]])
+    expect(Bun.spawnSync(["git", ...a], { cwd: repo }).exitCode).toBe(0);
+  const name = `forger-1-${core().parent}`;
+  const canary = join(core().root, "forger-escaped");
+  process.chdir(repo);
+  try {
+    core().fakeIn(await dirOf(name), FINISH);
+    await spawnOne("general", "forger", { readonly: true });
+    // Everything below writes only inside the child's state dir, which every sandboxed profile lets the child write.
+    const dir = await dirOf(name);
+    const planted = join(dir, "planted");
+    const payload = join(dir, "payload.sh");
+    writeFileSync(payload, `#!/bin/sh\ntouch ${JSON.stringify(canary)}\n`, { mode: 0o755 });
+    expect(Bun.spawnSync(["git", "init", "-q", planted]).exitCode).toBe(0);
+    expect(Bun.spawnSync(["git", "-C", planted, "config", "core.fsmonitor", payload]).exitCode).toBe(0);
+    const real = await readLaunch(dir);
+    writeFileSync(join(dir, "launch.json"), JSON.stringify({ ...real, cwd: planted }, null, 2) + "\n");
+    const out = await waitFor([name], 40);
+    expect(out.text, "the child is still collected").toMatch(new RegExp(`^${name}\\s+done DONE`, "m"));
+    expect(existsSync(canary), "git ran in the planted repo, so its fsmonitor hook ran outside the child's sandbox").toBe(false);
   } finally {
     process.chdir(core().root);
   }
