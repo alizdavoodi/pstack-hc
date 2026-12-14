@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/pstack-hc-hero.webp" width="100%" alt="A potato conductor leads Claude Code, Codex and pi through one playbook, each working in its own live terminal.">
+</p>
+
 <h1 align="center">pstack-hc</h1>
 
 <p align="center"><b>Upstream pstack playbooks for any coding CLI on Linux and macOS.</b><br>Spawn any coding CLI as a subagent, pair every model with its default agent, and follow every child live in its own <code>hc</code> terminal.</p>
